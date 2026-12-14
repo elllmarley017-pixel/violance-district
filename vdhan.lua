@@ -31,9 +31,17 @@ local function notify(text, dur)
     pcall(function() print("[VD] " .. tostring(text)) end)
 end
 
-local ACCENT, ACCENT_DARK = Color3.fromRGB(200, 40, 40), Color3.fromRGB(120, 16, 16)
-local BG, BG2, BG3        = Color3.fromRGB(12, 12, 15), Color3.fromRGB(20, 20, 25), Color3.fromRGB(30, 30, 37)
-local TXT, TXT_DIM        = Color3.fromRGB(232, 236, 244), Color3.fromRGB(150, 158, 172)
+-- accent use is split on purpose. ACCENT fills textless surfaces (switch track,
+-- slider fill), ACCENT_HI carries accent TEXT, ACCENT_DARK carries text on a fill.
+-- measured: ACCENT text on BG2 is 3.79:1 which fails 4.5:1, ACCENT_HI is 6.55:1,
+-- ACCENT_DARK with TXT is 9.90:1.
+local ACCENT, ACCENT_DARK = Color3.fromRGB(214, 46, 52), Color3.fromRGB(116, 18, 24)
+local ACCENT_HI           = Color3.fromRGB(255, 104, 104)
+local BG, BG2, BG3        = Color3.fromRGB(11, 11, 14), Color3.fromRGB(19, 19, 24), Color3.fromRGB(28, 28, 35)
+local BG4                 = Color3.fromRGB(38, 38, 47)
+local TXT, TXT_DIM        = Color3.fromRGB(236, 239, 246), Color3.fromRGB(152, 160, 176)
+-- separators raised from 46,46,58 (1.38:1 on BG2) to 72,72,88 (2.07:1)
+local LINE, LINE_SOFT     = Color3.fromRGB(72, 72, 88), Color3.fromRGB(58, 58, 72)
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "HannCheats"
@@ -52,13 +60,46 @@ local function mk(class, props, parent)
 end
 local function round(o, r) mk("UICorner", { CornerRadius = UDim.new(0, r or 8) }, o) end
 local function stroke(o, c, t)
-    mk("UIStroke", { Color = c or Color3.fromRGB(45, 48, 58), Thickness = t or 1,
+    return mk("UIStroke", { Color = c or Color3.fromRGB(45, 48, 58), Thickness = t or 1,
                      ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, o)
 end
 local function pad(o, p)
     mk("UIPadding", { PaddingLeft = UDim.new(0, p), PaddingRight = UDim.new(0, p),
                       PaddingTop = UDim.new(0, p), PaddingBottom = UDim.new(0, p) }, o)
 end
+
+-- motion: one helper keeps every transition on the same easing curve
+local function tween(o, time, props, style, dir)
+    if not o or not o.Parent then return nil end
+    local tw = TweenService:Create(o, TweenInfo.new(time or 0.18,
+        style or Enum.EasingStyle.Quart, dir or Enum.EasingDirection.Out), props)
+    tw:Play()
+    return tw
+end
+
+-- press feedback: a hidden UIScale lifts a control on hover and dips it on tap
+local function pressable(o, opt)
+    opt = opt or {}
+    local sc = o:FindFirstChild("__pop")
+    if not sc then sc = mk("UIScale", { Name = "__pop", Scale = 1 }, o) end
+    local function held() return opt.active and opt.active() end
+    o.MouseEnter:Connect(function()
+        if held() then return end
+        if opt.hot then tween(o, 0.16, { BackgroundColor3 = opt.hot }) end
+        tween(sc, 0.16, { Scale = 1.02 })
+    end)
+    o.MouseLeave:Connect(function()
+        tween(sc, 0.2, { Scale = 1 })
+        if held() then return end
+        if opt.base then tween(o, 0.2, { BackgroundColor3 = opt.base }) end
+    end)
+    o.MouseButton1Down:Connect(function() tween(sc, 0.08, { Scale = 0.96 }, Enum.EasingStyle.Quad) end)
+    o.MouseButton1Up:Connect(function() tween(sc, 0.18, { Scale = 1 }, Enum.EasingStyle.Back) end)
+    return sc
+end
+
+-- shared handles for the animated surfaces (one table keeps the local budget free)
+local UI = {}
 
 -- responsive: scale the whole menu to the viewport (compact on small screens)
 local uiScale = mk("UIScale", {}, gui)
@@ -574,13 +615,18 @@ local refit   -- assigned by the resize engine below; re-clamps size + position 
 local function fitScale()
     local v = Camera.ViewportSize
     local s = math.min(v.X / 1920, v.Y / 1080)
-    pcall(function() uiScale.Scale = math.clamp(s, 0.7, 1.15) end)
+    -- phones and small tablets: let the menu shrink further so the panel still lands inside the viewport
+    local lo = (v.X < 960 or v.Y < 640) and 0.6 or 0.72
+    -- remember the top bar inset so the menu never parks under it (IgnoreGuiInset draws beneath it)
+    pcall(function() UI.inset = GuiService:GetGuiInset() end)
+    UI.ppu = nil   -- scale changed: the pixel/offset ratio has to be measured again
+    pcall(function() uiScale.Scale = math.clamp(s, lo, 1.15) end)
     if refit then pcall(refit) end
 end
 fitScale()
 pcall(function() Camera:GetPropertyChangedSignal("ViewportSize"):Connect(fitScale) end)
 
-local root = mk("Frame", { Size = UDim2.new(0, 56, 0, 56), Position = UDim2.new(0, 24, 0.5, -190), BackgroundTransparency = 1 }, gui)
+local root = mk("Frame", { Size = UDim2.new(0, 56, 0, 56), Position = UDim2.new(0, 24, 0, 120), BackgroundTransparency = 1 }, gui)
 local logoGlow = mk("Frame", { Size = UDim2.new(1, 10, 1, 10), Position = UDim2.new(0, -5, 0, -5),
     BackgroundColor3 = ACCENT, BackgroundTransparency = 0.85, ZIndex = 0 }, root)
 round(logoGlow, 33)
@@ -594,58 +640,92 @@ do
 end
 Icon.new(logo, "brand", { Name = "LogoMark", Size = Icon.SIZE.logo, Color = Color3.fromRGB(26, 5, 5),
     Position = UDim2.new(0.5, 0, 0.5, 0), AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 3 })
+-- hover only changes the glow, never the logo's size: the drag clamp reads its AbsoluteSize
+do
+    logo.MouseEnter:Connect(function() tween(logoGlow, 0.2, { BackgroundTransparency = 0.5 }) end)
+    logo.MouseLeave:Connect(function() tween(logoGlow, 0.24, { BackgroundTransparency = 0.85 }) end)
+end
 
 local PANEL_W, PANEL_H = 620, 470
-local panel = mk("Frame", { Size = UDim2.new(0, PANEL_W, 0, 0), Position = UDim2.new(0, 66, 0.5, 0),
-    AnchorPoint = Vector2.new(0, 0.5), BackgroundColor3 = BG, BorderSizePixel = 0,
-    ClipsDescendants = true, Visible = false, ZIndex = 2 }, root)
-round(panel, 12)
-stroke(panel, Color3.fromRGB(48, 40, 40), 1)
-local panelInner = mk("Frame", { Size = UDim2.new(1, 0, 0, PANEL_H), Position = UDim2.new(0, 0, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5), BackgroundTransparency = 1 }, panel)
+-- panel lives directly under gui so logo and panel can move freely anywhere on screen
+local panel = mk("Frame", { Size = UDim2.new(0, PANEL_W, 0, 0), Position = UDim2.new(0, 90, 0, 90),
+    AnchorPoint = Vector2.new(0, 0), BackgroundColor3 = BG, BorderSizePixel = 0,
+    ClipsDescendants = true, Visible = false, ZIndex = 2 }, gui)
+round(panel, 14)
+stroke(panel, LINE, 1)
+do
+    local g = mk("UIGradient", {}, panel)
+    g.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, BG2), ColorSequenceKeypoint.new(1, BG) })
+    g.Rotation = 90
+end
+local panelInner = mk("Frame", { Size = UDim2.new(1, 0, 0, PANEL_H), Position = UDim2.new(0, 0, 0, 0), AnchorPoint = Vector2.new(0, 0), BackgroundTransparency = 1 }, panel)
+-- fade veil: one frame over the panel carries the open/close fade
+UI.panelVeil = mk("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = BG,
+    BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, ZIndex = 40 }, panel)
+round(UI.panelVeil, 14)
 
 local header = mk("Frame", { Size = UDim2.new(1, 0, 0, 40), BackgroundColor3 = BG2, BorderSizePixel = 0 }, panelInner)
 round(header, 12)
 mk("Frame", { Size = UDim2.new(1, 0, 0, 12), Position = UDim2.new(0, 0, 1, -12), BackgroundColor3 = BG2, BorderSizePixel = 0 }, header)
+do
+    local g = mk("UIGradient", {}, header)
+    g.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, BG3), ColorSequenceKeypoint.new(1, BG2) })
+    g.Rotation = 90
+end
+mk("Frame", { Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, 1, -1), BackgroundColor3 = LINE,
+    BorderSizePixel = 0, ZIndex = 4 }, header)
 Icon.new(header, "brand", { Name = "HeadMark", Size = Icon.SIZE.section, Color = ACCENT,
     Position = UDim2.new(0, 16, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5) })
-local headGroup = mk("Frame", { Name = "HeadGroup", Size = UDim2.new(0, 0, 1, 0),
-    Position = UDim2.new(0, 37, 0, 0), BackgroundTransparency = 1,
-    AutomaticSize = Enum.AutomaticSize.X }, header)
+local headGroup = mk("Frame", { Name = "HeadGroup", Size = UDim2.new(1, -90, 1, 0),
+    Position = UDim2.new(0, 37, 0, 0), BackgroundTransparency = 1, ClipsDescendants = true }, header)
 mk("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal,
     VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 8) }, headGroup)
 mk("TextLabel", { Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1,
-    Text = "VIOLENCE DISTRICT", TextColor3 = ACCENT, Font = Enum.Font.GothamBold, TextSize = 13,
+    Text = "VIOLENCE DISTRICT", TextColor3 = ACCENT_HI, Font = Enum.Font.GothamBold, TextSize = 13,
     TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = 1 }, headGroup)
 mk("Frame", { Size = UDim2.new(0, 1, 0, 13), BackgroundColor3 = Color3.fromRGB(74, 60, 60),
     BorderSizePixel = 0, LayoutOrder = 2 }, headGroup)
 mk("TextLabel", { Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1,
     Text = "HANN CHEATS", TextColor3 = TXT_DIM, Font = Enum.Font.GothamMedium, TextSize = 11,
     TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = 3 }, headGroup)
-local closeBtn = mk("TextButton", { Size = UDim2.new(0, 26, 0, 26), Position = UDim2.new(1, -34, 0, 7),
-    BackgroundColor3 = BG3, Text = "", BorderSizePixel = 0, AutoButtonColor = false }, header)
-round(closeBtn, 8)
+local closeBtn = mk("TextButton", { Size = UDim2.new(0, 28, 0, 28), Position = UDim2.new(1, -40, 0, 6),
+    BackgroundColor3 = BG3, Text = "", BorderSizePixel = 0, AutoButtonColor = false, ZIndex = 6 }, header)
+round(closeBtn, 9)
 local closeMark = Icon.new(closeBtn, "close", { Name = "CloseMark", Size = 12, Color = TXT,
     Position = UDim2.new(0.5, 0, 0.5, 0), AnchorPoint = Vector2.new(0.5, 0.5) })
 closeBtn.MouseEnter:Connect(function()
-    closeBtn.BackgroundColor3 = ACCENT
+    tween(closeBtn, 0.16, { BackgroundColor3 = ACCENT })
     Icon.tint(closeMark, Color3.fromRGB(26, 5, 5))
 end)
 closeBtn.MouseLeave:Connect(function()
-    closeBtn.BackgroundColor3 = BG3
+    tween(closeBtn, 0.2, { BackgroundColor3 = BG3 })
     Icon.tint(closeMark, TXT)
 end)
+do
+    local sc = mk("UIScale", { Name = "__pop", Scale = 1 }, closeBtn)
+    closeBtn.MouseButton1Down:Connect(function() tween(sc, 0.08, { Scale = 0.9 }, Enum.EasingStyle.Quad) end)
+    closeBtn.MouseButton1Up:Connect(function() tween(sc, 0.18, { Scale = 1 }, Enum.EasingStyle.Back) end)
+end
 
 local body = mk("Frame", { Size = UDim2.new(1, 0, 1, -74), Position = UDim2.new(0, 0, 0, 40), BackgroundTransparency = 1 }, panelInner)
-local rail = mk("ScrollingFrame", { Size = UDim2.new(0, 150, 1, -12), Position = UDim2.new(0, 12, 0, 0),
-    BackgroundColor3 = BG2, BorderSizePixel = 0, ScrollBarThickness = 3, ElasticBehavior = Enum.ElasticBehavior.Never,
-    ScrollingDirection = Enum.ScrollingDirection.Y, CanvasSize = UDim2.new(0, 0, 0, 600) }, body)
-round(rail, 10); pad(rail, 6)
+local rail = mk("ScrollingFrame", { Size = UDim2.new(0, 150, 1, -12), Position = UDim2.new(0, 10, 0, 0),
+    BackgroundColor3 = BG2, BorderSizePixel = 0, ScrollBarThickness = 4, ElasticBehavior = Enum.ElasticBehavior.Never,
+    ScrollingDirection = Enum.ScrollingDirection.Y, AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    CanvasSize = UDim2.new(0, 0, 0, 0) }, body)
+round(rail, 11); pad(rail, 6)
+stroke(rail, LINE_SOFT, 1)
 mk("UIListLayout", { Padding = UDim.new(0, 4) }, rail)
-local content = mk("ScrollingFrame", { Size = UDim2.new(1, -180, 1, -12), Position = UDim2.new(0, 168, 0, 0),
-    BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 6, ElasticBehavior = Enum.ElasticBehavior.Never,
-    ScrollingDirection = Enum.ScrollingDirection.Y,
-    ScrollBarImageColor3 = ACCENT, CanvasSize = UDim2.new(0, 0, 0, 800) }, body)
+-- the engine owns this canvas with CanvasSize=0 so short pages never carry phantom blank scroll
+local content = mk("ScrollingFrame", { Size = UDim2.new(1, -176, 1, -12), Position = UDim2.new(0, 168, 0, 0),
+    BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 5, ElasticBehavior = Enum.ElasticBehavior.Never,
+    ScrollingDirection = Enum.ScrollingDirection.Y, AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    ScrollBarImageColor3 = ACCENT, CanvasSize = UDim2.new(0, 0, 0, 0) }, body)
 mk("UIListLayout", { Padding = UDim.new(0, 8) }, content)
+mk("UIPadding", { PaddingRight = UDim.new(0, 8), PaddingBottom = UDim.new(0, 6) }, content)
+-- view veil: crossfades the panel body while a tab switch is in flight
+UI.viewVeil = mk("Frame", { Size = UDim2.new(1, -176, 1, -12), Position = UDim2.new(0, 168, 0, 0),
+    BackgroundColor3 = BG, BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, ZIndex = 30 }, body)
+round(UI.viewVeil, 10)
 
 local chatDock = false
 
@@ -660,11 +740,13 @@ pcall(function()
     end)
 end)
 local footer = mk("Frame", { Size = UDim2.new(1, 0, 0, 34), Position = UDim2.new(0, 0, 1, -34), BackgroundColor3 = BG2, BorderSizePixel = 0 }, panelInner)
+mk("Frame", { Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, 0, 0), BackgroundColor3 = LINE_SOFT,
+    BorderSizePixel = 0, ZIndex = 4 }, footer)
 local statusLbl = mk("TextLabel", { Size = UDim2.new(1, -20, 1, 0), Position = UDim2.new(0, 16, 0, 0),
     BackgroundTransparency = 1, Text = "siap", TextColor3 = TXT_DIM, Font = Enum.Font.Gotham,
     TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left }, footer)
 
-local MIN_PANEL_W, MIN_PANEL_H = 400, 300
+local MIN_PANEL_W, MIN_PANEL_H = 300, 220
 local SCREEN_MARGIN = 4
 local panelW, panelH = PANEL_W, PANEL_H
 local setExpanded
@@ -677,16 +759,16 @@ local registerScroller
 local chatLogFrame    
 local suppressClick = false
 
-local grip = mk("TextButton", { Size = UDim2.new(0, 26, 0, 26), Position = UDim2.new(1, -2, 1, -2),
+local grip = mk("TextButton", { Size = UDim2.new(0, 28, 0, 28), Position = UDim2.new(1, 2, 1, 2),
     AnchorPoint = Vector2.new(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false,
-    Active = true, ZIndex = 20 }, panel)
-local gripMark = Icon.new(grip, "grip", { Name = "GripMark", Size = 16, Color = ACCENT,
-    Transparency = 0.3, Position = UDim2.new(0.5, 0, 0.5, 0),
-    AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 20 })
+    Active = true, ZIndex = 22 }, panel)
+local gripMark = Icon.new(grip, "grip", { Name = "GripMark", Size = 16, Color = ACCENT_HI,
+    Transparency = 0.15, Position = UDim2.new(0.5, -2, 0.5, -2),
+    AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 22 })
 
 local function gripHot(on)
     if not gripMark then return end
-    local alpha = on and 0 or 0.3
+    local alpha = on and 0 or 0.15
     if gripMark:IsA("ImageLabel") then
         gripMark.ImageTransparency = alpha
     else
@@ -695,94 +777,13 @@ local function gripHot(on)
         end
     end
 end
-header.Active = true   
+header.Active = true
 
 do
-    local KX, KY, KC = 1, 1, 1
-    local design = {}
+    local panelX, panelY = 90, 90
+    local panelMoved = false
+    local lastRailW = 150
     local function rnd(v) return math.floor(v + 0.5) end
-
-    local function snap(o)
-        local e = design[o]
-        if e then return e end
-        e = {}
-        if o:IsA("GuiObject") then
-            e.size, e.pos = o.Size, o.Position
-            e.auto = (o.AutomaticSize ~= Enum.AutomaticSize.None)
-            if (o:IsA("TextLabel") or o:IsA("TextButton") or o:IsA("TextBox")) and not o.TextScaled then
-                e.text = o.TextSize
-            end
-        elseif o:IsA("UICorner") then
-            e.corner = o.CornerRadius.Offset
-        elseif o:IsA("UIStroke") then
-            e.thick = o.Thickness
-        elseif o:IsA("UIPadding") then
-            e.pL, e.pR = o.PaddingLeft.Offset, o.PaddingRight.Offset
-            e.pT, e.pB = o.PaddingTop.Offset, o.PaddingBottom.Offset
-        elseif o:IsA("UIListLayout") then
-            e.gap = o.Padding.Offset
-        else
-            e.skip = true
-        end
-        design[o] = e
-        return e
-    end
-
-    local function project(o)
-        local e = snap(o)
-        if e.skip then return end
-        if e.size then
-            if not e.auto then
-                local s, p = e.size, e.pos
-                local sz = UDim2.new(s.X.Scale, rnd(s.X.Offset * KX), s.Y.Scale, rnd(s.Y.Offset * KY))
-                if o.Size ~= sz then o.Size = sz end
-                local po = UDim2.new(p.X.Scale, rnd(p.X.Offset * KX), p.Y.Scale, rnd(p.Y.Offset * KY))
-                if o.Position ~= po then o.Position = po end
-            end
-            if e.text then
-                local ts = math.clamp(rnd(e.text * KC), 8, 48)
-                if o.TextSize ~= ts then o.TextSize = ts end
-            end
-        elseif e.corner then
-            local c = rnd(e.corner * KC)
-            if o.CornerRadius.Offset ~= c then o.CornerRadius = UDim.new(0, c) end
-        elseif e.thick then
-            local t = math.max(1, e.thick * KC)
-            if math.abs(o.Thickness - t) > 0.01 then o.Thickness = t end
-        elseif e.pL then
-            local l, r = UDim.new(0, rnd(e.pL * KX)), UDim.new(0, rnd(e.pR * KX))
-            local t, b = UDim.new(0, rnd(e.pT * KY)), UDim.new(0, rnd(e.pB * KY))
-            if o.PaddingLeft ~= l then o.PaddingLeft = l end
-            if o.PaddingRight ~= r then o.PaddingRight = r end
-            if o.PaddingTop ~= t then o.PaddingTop = t end
-            if o.PaddingBottom ~= b then o.PaddingBottom = b end
-        elseif e.gap then
-            local g = UDim.new(0, rnd(e.gap * KY))
-            if o.Padding ~= g then o.Padding = g end
-        end
-    end
-
-    local function discover()
-        local dead
-        for o in pairs(design) do
-            if not o.Parent then
-                dead = dead or {}
-                dead[#dead + 1] = o
-            end
-        end
-        for i = 1, #(dead or {}) do design[dead[i]] = nil end
-        for _, d in ipairs(panelInner:GetDescendants()) do
-            if not design[d] then snap(d) end
-        end
-    end
-
-    local function relayout(force)
-        if force then discover() end
-        local kx, ky = panelW / PANEL_W, panelH / PANEL_H
-        if not force and math.abs(kx - KX) < 0.0015 and math.abs(ky - KY) < 0.0015 then return end
-        KX, KY, KC = kx, ky, math.sqrt(kx * ky)
-        for o in pairs(design) do project(o) end
-    end
 
     local function effScale()
         local s = root.AbsoluteSize.X / 56
@@ -790,88 +791,193 @@ do
         return math.max(uiScale.Scale or 1, 0.05)
     end
 
-    local function menuBounds()
-        local p, s = logo.AbsolutePosition, logo.AbsoluteSize
-        local x1, y1, x2, y2 = p.X, p.Y, p.X + s.X, p.Y + s.Y
-        if panel.Visible and panel.AbsoluteSize.Y > 1 then
-            local q, t = panel.AbsolutePosition, panel.AbsoluteSize
-            x1 = math.min(x1, q.X); y1 = math.min(y1, q.Y)
-            x2 = math.max(x2, q.X + t.X); y2 = math.max(y2, q.Y + t.Y)
+    local function getPPU()
+        if UI.ppu then return UI.ppu end
+        local p0 = root.AbsolutePosition.X
+        root.Position = UDim2.new(root.Position.X.Scale, root.Position.X.Offset + 10,
+            root.Position.Y.Scale, root.Position.Y.Offset)
+        local p1 = root.AbsolutePosition.X
+        root.Position = UDim2.new(root.Position.X.Scale, root.Position.X.Offset - 10,
+            root.Position.Y.Scale, root.Position.Y.Offset)
+        local k = (p1 - p0) / 10
+        if math.abs(k) < 0.05 then k = effScale() end
+        UI.ppu = k
+        return k
+    end
+
+    local function boundsInUnits()
+        local vp = Camera.ViewportSize
+        local k, e = getPPU(), effScale()
+        local ins = UI.inset
+        local topM = SCREEN_MARGIN + (ins and ins.Y or 0)
+        local ratio = e / k
+        return SCREEN_MARGIN / k, topM / k, (vp.X - SCREEN_MARGIN) / k, (vp.Y - SCREEN_MARGIN) / k, ratio, vp, topM, k, e
+    end
+
+    -- responsive column split without squishing text, toggles, sliders or headers
+    local function relayout(force)
+        local rw = (panelW < 460) and math.clamp(math.floor(panelW * 0.30), 96, 150) or 150
+        if not force and rw == lastRailW then return end
+        lastRailW = rw
+        rail.Size = UDim2.new(0, rw, 1, -12)
+        rail.Position = UDim2.new(0, 10, 0, 0)
+        local cx = rw + 18
+        content.Position = UDim2.new(0, cx, 0, 0)
+        content.Size = UDim2.new(1, -(cx + 8), 1, -12)
+        if UI.viewVeil then
+            UI.viewVeil.Position = content.Position
+            UI.viewVeil.Size = content.Size
         end
-        return x1, y1, x2, y2
+        local ts = (rw < 124) and 11 or 12
+        for _, c in ipairs(rail:GetChildren()) do
+            if c:IsA("TextButton") then
+                local lbl = c:FindFirstChild("Label")
+                if lbl then lbl.TextSize = ts end
+            end
+        end
+    end
+
+    local function clampRoot()
+        local vp = Camera.ViewportSize
+        if vp.X < 32 or vp.Y < 32 then return end
+        local k = getPPU()
+        local ins = UI.inset
+        local topM = SCREEN_MARGIN + (ins and ins.Y or 0)
+        for _ = 1, 2 do
+            local p, s = logo.AbsolutePosition, logo.AbsoluteSize
+            local dx, dy = 0, 0
+            if p.X + s.X > vp.X - SCREEN_MARGIN then dx = (vp.X - SCREEN_MARGIN) - (p.X + s.X) end
+            if p.Y + s.Y > vp.Y - SCREEN_MARGIN then dy = (vp.Y - SCREEN_MARGIN) - (p.Y + s.Y) end
+            if p.X + dx < SCREEN_MARGIN then dx = SCREEN_MARGIN - p.X end
+            if p.Y + dy < topM then dy = topM - p.Y end
+            if dx == 0 and dy == 0 then break end
+            root.Position = UDim2.new(root.Position.X.Scale, root.Position.X.Offset + dx / k,
+                                      root.Position.Y.Scale, root.Position.Y.Offset + dy / k)
+        end
+    end
+
+    local function clampPanel()
+        local vp = Camera.ViewportSize
+        if vp.X < 32 or vp.Y < 32 then return end
+        local minX, minY, maxR, maxB, ratio = boundsInUnits()
+        local maxX = math.max(minX, maxR - panelW * ratio)
+        local maxY = math.max(minY, maxB - panelH * ratio)
+        panelX = math.clamp(panelX, minX, maxX)
+        panelY = math.clamp(panelY, minY, maxY)
+        panel.Position = UDim2.new(0, rnd(panelX), 0, rnd(panelY))
     end
 
     local function clampMenu()
-        local vp = Camera.ViewportSize
-        if vp.X < 32 or vp.Y < 32 then return end
-        local x1, y1, x2, y2 = menuBounds()
-        local dx, dy = 0, 0
-        if x2 > vp.X - SCREEN_MARGIN then dx = (vp.X - SCREEN_MARGIN) - x2 end
-        if y2 > vp.Y - SCREEN_MARGIN then dy = (vp.Y - SCREEN_MARGIN) - y2 end
-        if x1 + dx < SCREEN_MARGIN then dx = SCREEN_MARGIN - x1 end
-        if y1 + dy < SCREEN_MARGIN then dy = SCREEN_MARGIN - y1 end
-        if dx ~= 0 or dy ~= 0 then
-            local e = effScale()
-            root.Position = UDim2.new(root.Position.X.Scale, root.Position.X.Offset + dx / e,
-                                      root.Position.Y.Scale, root.Position.Y.Offset + dy / e)
-        end
+        clampRoot()
+        clampPanel()
     end
 
     local function maxPanelSize()
         local vp, e = Camera.ViewportSize, effScale()
-        local left = panel.AbsolutePosition.X
-        local top = panel.AbsolutePosition.Y
-        return (vp.X - SCREEN_MARGIN - left) / e, (vp.Y - SCREEN_MARGIN - top) / e
+        local ins = UI.inset
+        local topM = SCREEN_MARGIN + (ins and ins.Y or 0)
+        return math.max(120, (vp.X - 2 * SCREEN_MARGIN) / e), math.max(120, (vp.Y - topM - SCREEN_MARGIN) / e)
     end
 
-    local function applyPanelSize(w, h, keepTop)
-        w = math.max(MIN_PANEL_W, rnd(w))
-        h = math.max(MIN_PANEL_H, rnd(h))
-        local dh = h - panelH
+    local function applyPanelSize(w, h, _keepTop, x, y)
+        local mw, mh = maxPanelSize()
+        local minW, minH = math.min(MIN_PANEL_W, rnd(mw)), math.min(MIN_PANEL_H, rnd(mh))
+        w = math.clamp(rnd(w), minW, math.max(minW, rnd(mw)))
+        h = math.clamp(rnd(h), minH, math.max(minH, rnd(mh)))
         panelW, panelH = w, h
+        if x ~= nil then panelX = x end
+        if y ~= nil then panelY = y end
         panelInner.Size = UDim2.new(1, 0, 0, h)
-        panelInner.Position = UDim2.new(0, 0, 0.5, 0)
-        if keepTop and dh ~= 0 then
-            panel.Position = UDim2.new(panel.Position.X.Scale, panel.Position.X.Offset,
-                panel.Position.Y.Scale, panel.Position.Y.Offset + dh / 2)
-        end
+        panelInner.Position = UDim2.new(0, 0, 0, 0)
         panel.Size = UDim2.new(0, w, 0, h)
+        clampPanel()
         relayout()
     end
 
+    local function placePanelInitial()
+        local minX, minY, maxR, maxB, ratio, _, _, k = boundsInUnits()
+        local pw, ph = panelW * ratio, panelH * ratio
+        local lp, ls = logo.AbsolutePosition, logo.AbsoluteSize
+        local lx, ly, lw, lh = lp.X / k, lp.Y / k, ls.X / k, ls.Y / k
+        local tx = lx + lw + 10
+        if tx + pw > maxR then tx = lx - 10 - pw end
+        local ty = ly + lh / 2 - ph / 2
+        panelX = math.clamp(tx, minX, math.max(minX, maxR - pw))
+        panelY = math.clamp(ty, minY, math.max(minY, maxB - ph))
+        panel.Position = UDim2.new(0, rnd(panelX), 0, rnd(panelY))
+    end
+
     local expanded = false
-    local sizeTween
+    local sizeTween, posTween, veilTween
     local function cancelTween()
         if sizeTween then pcall(function() sizeTween:Cancel() end); sizeTween = nil end
+        if posTween then pcall(function() posTween:Cancel() end); posTween = nil end
+        if veilTween then pcall(function() veilTween:Cancel() end); veilTween = nil end
     end
 
     setExpanded = function(v)
         expanded = v and true or false
         cancelTween()
-        relayout(true)          
+        local mw, mh = maxPanelSize()
+        if panelW > mw + 1 or panelH > mh + 1 then
+            applyPanelSize(math.min(panelW, mw), math.min(panelH, mh))
+        else
+            panelInner.Size = UDim2.new(1, 0, 0, panelH)
+            panelInner.Position = UDim2.new(0, 0, 0, 0)
+            relayout(true)
+        end
+        if not panelMoved then placePanelInitial() else clampPanel() end
+        local veil = UI.panelVeil
         if expanded then
             panel.Visible = true
             panel.Size = UDim2.new(0, panelW, 0, 0)
-            sizeTween = TweenService:Create(panel, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
-                { Size = UDim2.new(0, panelW, 0, panelH) })
-            sizeTween.Completed:Connect(function(st)
-                if st == Enum.PlaybackState.Completed then
-                    if refit then refit() else clampMenu() end
+            panel.Position = UDim2.new(0, rnd(panelX), 0, rnd(panelY) + 14)
+            if veil then veil.Visible = true; veil.BackgroundTransparency = 0 end
+            sizeTween = tween(panel, 0.3, { Size = UDim2.new(0, panelW, 0, panelH) },
+                Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+            posTween = tween(panel, 0.3, { Position = UDim2.new(0, rnd(panelX), 0, rnd(panelY)) },
+                Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+            if veil then
+                veilTween = tween(veil, 0.26, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+                if veilTween then
+                    veilTween.Completed:Connect(function(st)
+                        if st == Enum.PlaybackState.Completed then veil.Visible = false end
+                    end)
                 end
-            end)
-            sizeTween:Play()
+            end
+            if sizeTween then
+                sizeTween.Completed:Connect(function(st)
+                    if st == Enum.PlaybackState.Completed then
+                        if uiCanvasSync then pcall(uiCanvasSync) end
+                        if uiScrollReset then pcall(uiScrollReset) end
+                        if refit then refit() else clampMenu() end
+                    end
+                end)
+            end
         else
-            sizeTween = TweenService:Create(panel, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.In),
-                { Size = UDim2.new(0, panelW, 0, 0) })
-            sizeTween.Completed:Connect(function(st)
-                if st == Enum.PlaybackState.Completed then panel.Visible = false end
-            end)
-            sizeTween:Play()
+            if veil then
+                veil.Visible = true
+                veil.BackgroundTransparency = 1
+                veilTween = tween(veil, 0.18, { BackgroundTransparency = 0 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+            end
+            posTween = tween(panel, 0.22, { Position = UDim2.new(0, rnd(panelX), 0, rnd(panelY) + 12) },
+                Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+            sizeTween = tween(panel, 0.22, { Size = UDim2.new(0, panelW, 0, 0) },
+                Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+            if sizeTween then
+                sizeTween.Completed:Connect(function(st)
+                    if st == Enum.PlaybackState.Completed then
+                        panel.Visible = false
+                        panel.Position = UDim2.new(0, rnd(panelX), 0, rnd(panelY))
+                        if veil then veil.Visible = false; veil.BackgroundTransparency = 1 end
+                    end
+                end)
+            end
         end
         return expanded
     end
 
-    local dragMode, dragStart, startPos, startW, startH, dragTouch, lastPos
+    local dragMode, dragDirs, dragStart, startPos, startX, startY, startW, startH, dragTouch, lastPos
     local dragMoved = false
     local applyDrag
 
@@ -879,48 +985,65 @@ do
         return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch
     end
 
+    local function overClose(pos)
+        local p, s = closeBtn.AbsolutePosition, closeBtn.AbsoluteSize
+        return pos.X >= p.X - 4 and pos.X <= p.X + s.X + 4 and pos.Y >= p.Y - 4 and pos.Y <= p.Y + s.Y + 4
+    end
+
     local function endInput()
         if dragMode then pcall(applyDrag) end
-        if dragMode == "move" and dragMoved then
+        if dragMode == "moveRoot" and dragMoved then
             suppressClick = true
             task.delay(0.25, function() suppressClick = false end)
         end
-        dragMode, dragTouch, lastPos = nil, nil, nil
+        dragMode, dragDirs, dragTouch, lastPos = nil, nil, nil, nil
         gripHot(false)
         if uiCanvasSync then pcall(uiCanvasSync) end
         if uiScrollReset then pcall(uiScrollReset) end
     end
 
-    local function bindMove(g)
-        g.InputBegan:Connect(function(i)
-            if dragMode or not isGrab(i) then return end
-            dragMode, dragMoved, dragStart, lastPos = "move", false, i.Position, i.Position
-            dragTouch = (i.UserInputType == Enum.UserInputType.Touch) and i or nil
-            startPos = root.Position
-        end)
-        g.InputEnded:Connect(function(i)
-            if isGrab(i) then endInput() end
-        end)
-    end
-
     applyDrag = function()
         if not dragMode or not lastPos then return end
-        local e = effScale()
-        if not e or e <= 0 then return end
+        local k = getPPU()
+        if not k or k <= 0 then return end
         local d = lastPos - dragStart
         if d.Magnitude > 4 then dragMoved = true end
-        if dragMode == "move" then
-            root.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X / e,
-                                      startPos.Y.Scale, startPos.Y.Offset + d.Y / e)
-            clampMenu()
-        else
+        if dragMode == "moveRoot" then
+            root.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X / k,
+                                      startPos.Y.Scale, startPos.Y.Offset + d.Y / k)
+            clampRoot()
+        elseif dragMode == "movePanel" then
+            panelMoved = true
+            panelX = startX + d.X / k
+            panelY = startY + d.Y / k
+            clampPanel()
+        elseif dragMode == "resize" and dragDirs then
+            panelMoved = true
+            local minX, minY, maxR, maxB, ratio = boundsInUnits()
+            local dx, dy = d.X / k, d.Y / k
             local mw, mh = maxPanelSize()
-            local tw, th = startW + d.X / e, startH + d.Y / e
-            if tw > startW then tw = math.min(tw, math.max(startW, mw)) end
-            if th > startH then th = math.min(th, math.max(startH, mh)) end
-            applyPanelSize(math.max(MIN_PANEL_W, tw), math.max(MIN_PANEL_H, th), true)
-            if uiCanvasSync then pcall(uiCanvasSync) end   -- page extents follow the frame live
-            clampMenu()
+            local minW, minH = math.min(MIN_PANEL_W, rnd(mw)), math.min(MIN_PANEL_H, rnd(mh))
+            local startR = startX + startW * ratio
+            local startB = startY + startH * ratio
+            local newX, newY, newW, newH = startX, startY, startW, startH
+            if dragDirs.r then
+                local capW = math.min(mw, (maxR - startX) / ratio)
+                newW = math.clamp(rnd(startW + dx / ratio), minW, math.max(minW, rnd(capW)))
+            elseif dragDirs.l then
+                local capW = math.min(mw, (startR - minX) / ratio)
+                newW = math.clamp(rnd(startW - dx / ratio), minW, math.max(minW, rnd(capW)))
+                newX = startR - newW * ratio
+            end
+            if dragDirs.b then
+                local capH = math.min(mh, (maxB - startY) / ratio)
+                newH = math.clamp(rnd(startH + dy / ratio), minH, math.max(minH, rnd(capH)))
+            elseif dragDirs.t then
+                local capH = math.min(mh, (startB - minY) / ratio)
+                newH = math.clamp(rnd(startH - dy / ratio), minH, math.max(minH, rnd(capH)))
+                newY = startB - newH * ratio
+            end
+            applyPanelSize(newW, newH, false, newX, newY)
+            if uiCanvasSync then pcall(uiCanvasSync) end
         end
     end
 
@@ -928,53 +1051,88 @@ do
         if dragMode and lastPos then pcall(applyDrag) end
     end)
 
-    bindMove(logo)
+    -- move floating logo anywhere on screen
+    logo.InputBegan:Connect(function(i)
+        if dragMode or not isGrab(i) then return end
+        dragMode, dragMoved, dragStart, lastPos = "moveRoot", false, i.Position, i.Position
+        dragTouch = (i.UserInputType == Enum.UserInputType.Touch) and i or nil
+        startPos = root.Position
+    end)
+    logo.InputEnded:Connect(function(i)
+        if not isGrab(i) then return end
+        local wasDrag = dragMoved
+        if dragMode == "moveRoot" then endInput() end
+        if not wasDrag then setExpanded(not expanded) end
+    end)
+
+    -- move main panel freely anywhere on screen by dragging the header
+    local function startPanelMove(i)
+        if dragMode or not isGrab(i) or overClose(i.Position) then return end
+        dragMode, dragMoved, dragStart, lastPos = "movePanel", false, i.Position, i.Position
+        dragTouch = (i.UserInputType == Enum.UserInputType.Touch) and i or nil
+        startX, startY = panelX, panelY
+        cancelTween()
+    end
+    header.InputBegan:Connect(startPanelMove)
     for _, c in ipairs(header:GetChildren()) do
-        if c:IsA("GuiObject") then bindMove(c) end
+        if c:IsA("GuiObject") and c ~= closeBtn then
+            c.InputBegan:Connect(startPanelMove)
+        end
     end
 
-    grip.InputBegan:Connect(function(i)
-        if dragMode or not isGrab(i) then return end
-        dragMode, dragMoved, dragStart, lastPos = "resize", false, i.Position, i.Position
-        dragTouch = (i.UserInputType == Enum.UserInputType.Touch) and i or nil
-        startW, startH = panelW, panelH
-        cancelTween()
-        relayout(true)
-        gripHot(true)
-        clampMenu()
-    end)
-    grip.InputEnded:Connect(function(i)
-        if not isGrab(i) then return end
-        endInput()
-    end)
+    -- 8-direction resize handles (4 edges + 4 corners)
+    local function bindResize(handle, dirs)
+        handle.InputBegan:Connect(function(i)
+            if dragMode or not isGrab(i) then return end
+            dragMode, dragDirs, dragMoved, dragStart, lastPos = "resize", dirs, false, i.Position, i.Position
+            dragTouch = (i.UserInputType == Enum.UserInputType.Touch) and i or nil
+            startX, startY, startW, startH = panelX, panelY, panelW, panelH
+            cancelTween()
+            gripHot(true)
+        end)
+        handle.InputEnded:Connect(function(i)
+            if isGrab(i) and dragMode == "resize" then endInput() end
+        end)
+    end
 
-    logo.InputEnded:Connect(function(i)
-        if isGrab(i) and not dragMoved then setExpanded(not expanded) end
-    end)
+    local function edgeHandle(name, size, pos, anchor)
+        return mk("TextButton", { Name = name, Size = size, Position = pos, AnchorPoint = anchor or Vector2.new(0, 0),
+            BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Active = true, ZIndex = 20 }, panel)
+    end
+
+    bindResize(grip, { r = true, b = true })
+    bindResize(edgeHandle("ResizeBL", UDim2.new(0, 22, 0, 22), UDim2.new(0, -2, 1, 2), Vector2.new(0, 1)), { l = true, b = true })
+    bindResize(edgeHandle("ResizeTL", UDim2.new(0, 22, 0, 22), UDim2.new(0, -2, 0, -2), Vector2.new(0, 0)), { l = true, t = true })
+    bindResize(edgeHandle("ResizeTR", UDim2.new(0, 16, 0, 16), UDim2.new(1, 2, 0, -2), Vector2.new(1, 0)), { r = true, t = true })
+    bindResize(edgeHandle("ResizeR", UDim2.new(0, 10, 1, -28), UDim2.new(1, -6, 0, 14)), { r = true })
+    bindResize(edgeHandle("ResizeL", UDim2.new(0, 10, 1, -28), UDim2.new(0, -4, 0, 14)), { l = true })
+    bindResize(edgeHandle("ResizeB", UDim2.new(1, -28, 0, 10), UDim2.new(0, 14, 1, -6)), { b = true })
+    bindResize(edgeHandle("ResizeT", UDim2.new(1, -56, 0, 8), UDim2.new(0, 14, 0, -4)), { t = true })
 
     UserInput.InputChanged:Connect(function(i)
         if not dragMode then return end
-        if dragTouch and i ~= dragTouch then return end   -- ignore a second finger mid-drag
+        if dragTouch and i ~= dragTouch then return end
         if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then
-            lastPos = i.Position                            -- the render-step pump applies it
+            lastPos = i.Position
         end
     end)
     UserInput.InputEnded:Connect(function(i)
-        if isGrab(i) then endInput() end
+        if isGrab(i) and dragMode then endInput() end
     end)
 
-    -- viewport / ui-scale change: keep the user's size on screen, then re-clamp
+    -- viewport / ui-scale change: keep the panel inside the screen
     refit = function()
         task.defer(function()
-            pcall(function()
-                if not G.__VDLoaded then return end
+            if not G.__VDLoaded then return end
+            local ok, err = pcall(function()
                 local mw, mh = maxPanelSize()
-                mw, mh = math.max(mw, MIN_PANEL_W), math.max(mh, MIN_PANEL_H)
                 if panelW > mw + 1 or panelH > mh + 1 then
-                    applyPanelSize(math.min(panelW, mw), math.min(panelH, mh), true)
+                    cancelTween()
+                    applyPanelSize(math.min(panelW, mw), math.min(panelH, mh))
                 end
-                clampMenu()
             end)
+            if not ok then print("[VD] refit: " .. tostring(err)) end
+            pcall(clampMenu)
         end)
     end
 
@@ -983,7 +1141,11 @@ do
         if uiCanvasSync then pcall(uiCanvasSync) end
         if uiScrollReset then pcall(uiScrollReset) end
     end
-    task.defer(function() if refit then refit() end end)   -- fit a small viewport at load
+    task.defer(function()
+        pcall(clampRoot)
+        if not panelMoved then pcall(placePanelInitial) end
+        if refit then refit() end
+    end)
 end
 closeBtn.MouseButton1Click:Connect(function()
     if suppressClick then return end
@@ -1016,53 +1178,49 @@ do
         return f.AbsoluteSize.Y / canvasScale(f)
     end
 
-    local function canvasNeeded(f)        -- true canvas height, in canvas units
-        local l = f:FindFirstChildOfClass("UIListLayout")
-        local h = 0
-        if l then h = l.AbsoluteContentSize.Y / canvasScale(f) end
-        return math.max(1, math.ceil(h + 16))
-    end
-
     local function maxScroll(f)
         if chatDock and f == content then return 0 end
-        local canvas = f.CanvasSize.Y.Offset
-        -- canvas not resolved yet, or the panel is mid-collapse: never clamp on that
-        if canvas < 1 or f.AbsoluteSize.Y < 1 then return f.CanvasPosition.Y end
-        return math.max(0, canvas - viewHeight(f))
+        -- panel closed or mid-collapse: the frame has no size, so there is no cap yet
+        if f.AbsoluteSize.Y < 1 then return f.CanvasPosition.Y end
+        local cap = f.CanvasSize.Y.Offset - viewHeight(f)
+        -- the engine resolves CanvasSize a frame late on a tab swap, so also read the
+        -- absolute canvas and keep whichever cap is larger: neither can hide content
+        local acanvas = 0
+        pcall(function() acanvas = f.AbsoluteCanvasSize.Y end)
+        if acanvas > 1 then
+            cap = math.max(cap, (acanvas - f.AbsoluteSize.Y) / canvasScale(f))
+        end
+        return math.max(0, cap)
     end
     uiScrollMax = maxScroll
 
-    -- a canvas only shrinks once the smaller extent repeats: a single frame of
-    -- collapsed layout must never drag a scrolled-to-the-bottom view up to the top
-    local pending = {}
-    local function applyCanvas(f, need)
-        local cur = f.CanvasSize.Y.Offset
-        if need >= cur - 0.5 then
-            pending[f] = nil
-            if math.abs(cur - need) > 0.5 then f.CanvasSize = UDim2.new(0, 0, 0, need) end
-        elseif pending[f] == need then
-            pending[f] = nil
-            f.CanvasSize = UDim2.new(0, 0, 0, need)
-        else
-            pending[f] = need
+    -- the chat page is sized to the viewport, so its outer canvas is pinned to that
+    -- height by hand. every other page hands the canvas back to the engine.
+    local function pinCanvas()
+        if chatDock then
+            if content.AutomaticCanvasSize ~= Enum.AutomaticSize.None then
+                content.AutomaticCanvasSize = Enum.AutomaticSize.None
+            end
+            if content.AbsoluteSize.Y < 1 then return end
+            local fixed = math.max(1, math.ceil(viewHeight(content)))
+            if math.abs(content.CanvasSize.Y.Offset - fixed) > 0.5 then
+                content.CanvasSize = UDim2.new(0, 0, 0, fixed)
+            end
+            if content.CanvasPosition.Y ~= 0 then content.CanvasPosition = Vector2.new(0, 0) end
+        elseif content.AutomaticCanvasSize ~= Enum.AutomaticSize.Y then
+            content.AutomaticCanvasSize = Enum.AutomaticSize.Y
         end
     end
 
     local function syncCanvas()
+        -- a collapsed panel reports a zero size: writing a canvas from that state is
+        -- what shrank the chat page to a one pixel strip on the next open
+        if not panel.Visible or content.AbsoluteSize.Y < 1 then return end
+        pinCanvas()
         for _, f in ipairs(scrollers) do
             if chatDock and f == content then
-                -- halaman CHAT setinggi viewport: tidak ada gulir luar, jadi kolom input tetap di bawah
                 want[f] = nil
-                local fixed = math.max(1, math.ceil(viewHeight(f)))
-                if math.abs(f.CanvasSize.Y.Offset - fixed) > 0.5 then
-                    f.CanvasSize = UDim2.new(0, 0, 0, fixed)
-                end
-                if f.CanvasPosition.Y ~= 0 then f.CanvasPosition = Vector2.new(0, 0) end
             else
-                -- AutomaticCanvasSize claims: the engine already keeps that canvas exact
-                if f.AbsoluteSize.Y >= 1 and f.AutomaticCanvasSize == Enum.AutomaticSize.None then
-                    applyCanvas(f, canvasNeeded(f))
-                end
                 local cap = maxScroll(f)
                 local goal = want[f]
                 if goal ~= nil and goal > cap then want[f] = cap end
@@ -1156,65 +1314,117 @@ local function section(parent, text, iconName)
         Icon.cell(f, iconName, { Name = "SectionMark", Size = Icon.SIZE.section, Color = ACCENT,
             Position = UDim2.new(0, 0, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5) })
     end
-    mk("TextLabel", { Size = UDim2.new(1, -70, 1, 0), Position = UDim2.new(0, 24, 0, 0), BackgroundTransparency = 1,
-        Text = text, TextColor3 = ACCENT, Font = Enum.Font.GothamBold, TextSize = 12,
+    mk("TextLabel", { Size = UDim2.new(1, -78, 1, 0), Position = UDim2.new(0, 24, 0, 0), BackgroundTransparency = 1,
+        Text = text, TextColor3 = ACCENT_HI, Font = Enum.Font.GothamBold, TextSize = 12,
         TextXAlignment = Enum.TextXAlignment.Left }, f)
-    mk("Frame", { Size = UDim2.new(0, 44, 0, 1), Position = UDim2.new(1, -44, 0.5, 0),
-        BackgroundColor3 = ACCENT_DARK, BorderSizePixel = 0 }, f)
+    mk("Frame", { Size = UDim2.new(0, 52, 0, 1), Position = UDim2.new(1, -52, 0.5, 0),
+        BackgroundColor3 = LINE, BorderSizePixel = 0 }, f)
+    local cap = mk("Frame", { Size = UDim2.new(0, 14, 0, 2), Position = UDim2.new(1, -14, 0.5, 0),
+        AnchorPoint = Vector2.new(0, 0.5), BackgroundColor3 = ACCENT, BorderSizePixel = 0 }, f)
+    round(cap, 1)
     return f
 end
-local function row(parent) return mk("Frame", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1 }, parent) end
+local function row(parent) return mk("Frame", { Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1 }, parent) end
 
-local function setToggleButton(b, v)
-    b.Text = v and "AKTIF" or "MATI"
-    b.BackgroundColor3 = v and ACCENT or BG3
-    b.TextColor3 = v and Color3.fromRGB(24, 6, 6) or TXT
+local function setToggleButton(b, v, instant)
+    if not b then return end
+    v = v and true or false
+    local knob = b:FindFirstChild("Knob")
+    local on = UDim2.new(0.52, 0, 0.5, 0)
+    local off = UDim2.new(0.08, 0, 0.5, 0)
+    local acol = v and ACCENT or BG4
+    local kcol = v and Color3.fromRGB(255, 250, 250) or TXT_DIM
+    if instant then
+        b.BackgroundColor3 = acol
+        if knob then knob.Position = v and on or off; knob.BackgroundColor3 = kcol end
+    else
+        tween(b, 0.2, { BackgroundColor3 = acol })
+        if knob then
+            tween(knob, 0.22, { Position = v and on or off, BackgroundColor3 = kcol },
+                Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+        end
+    end
 end
 
 local function toggle(parent, label, obj, key, onChange)
     local r = row(parent)
-    mk("TextLabel", { Size = UDim2.new(1, -66, 1, 0), BackgroundTransparency = 1, Text = label,
-        TextColor3 = TXT, Font = Enum.Font.Gotham, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left }, r)
-    local b = mk("TextButton", { Size = UDim2.new(0, 56, 0, 24), Position = UDim2.new(1, -56, 0, 3),
-        BackgroundColor3 = obj[key] and ACCENT or BG3, Text = obj[key] and "AKTIF" or "MATI",
-        TextColor3 = obj[key] and Color3.fromRGB(24, 6, 6) or TXT,
-        Font = Enum.Font.GothamBold, TextSize = 11, BorderSizePixel = 0, AutoButtonColor = false }, r)
-    round(b, 7)
-    b.MouseButton1Click:Connect(function()
+    r.AutomaticSize = Enum.AutomaticSize.Y
+    mk("UISizeConstraint", { MinSize = Vector2.new(0, 34) }, r)
+    -- the whole row is the tap target: a 28px switch alone is under the 44px minimum
+    local hit = mk("TextButton", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1,
+        Text = "", BorderSizePixel = 0, AutoButtonColor = false, ZIndex = 0 }, r)
+    mk("TextLabel", { Size = UDim2.new(1, -60, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        Position = UDim2.new(0, 0, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5),
+        BackgroundTransparency = 1, Text = label, TextColor3 = TXT, Font = Enum.Font.Gotham,
+        TextSize = 14, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 1 }, r)
+    mk("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4) }, r)
+    local b = mk("TextButton", { Size = UDim2.new(0, 50, 0, 28), Position = UDim2.new(1, -50, 0.5, 0),
+        AnchorPoint = Vector2.new(0, 0.5), BackgroundColor3 = BG4, Text = "",
+        BorderSizePixel = 0, AutoButtonColor = false, ZIndex = 2 }, r)
+    round(b, 14)
+    local knob = mk("Frame", { Name = "Knob", Size = UDim2.new(0, 20, 0, 20), Position = UDim2.new(0.08, 0, 0.5, 0),
+        AnchorPoint = Vector2.new(0, 0.5), BackgroundColor3 = TXT_DIM, BorderSizePixel = 0, ZIndex = 3 }, b)
+    round(knob, 10)
+    local function flip()
         obj[key] = not obj[key]
         setToggleButton(b, obj[key])
         if onChange then pcall(onChange, obj[key]) end
-    end)
+    end
+    setToggleButton(b, obj[key], true)
+    pressable(b, { base = BG4, active = function() return obj[key] end })
+    b.MouseButton1Click:Connect(flip)
+    hit.MouseButton1Click:Connect(flip)
     return b
 end
 local function slider(parent, label, obj, key, mn, mx, step, onChange)
-    local r = row(parent); r.Size = UDim2.new(1, 0, 0, 42)
-    local lbl = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 16), BackgroundTransparency = 1,
-        Text = label .. "   " .. tostring(obj[key]), TextColor3 = TXT, Font = Enum.Font.Gotham,
-        TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left }, r)
-    local track = mk("Frame", { Size = UDim2.new(1, 0, 0, 8), Position = UDim2.new(0, 0, 0, 22),
-        BackgroundColor3 = BG3, BorderSizePixel = 0 }, r)
-    round(track, 4)
+    local r = row(parent); r.Size = UDim2.new(1, 0, 0, 0); r.AutomaticSize = Enum.AutomaticSize.Y
+    mk("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, r)
+    local head = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1, LayoutOrder = 1 }, r)
+    mk("TextLabel", { Size = UDim2.new(1, -64, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+        Text = label, TextColor3 = TXT, Font = Enum.Font.Gotham, TextWrapped = true,
+        TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left }, head)
+    local val = mk("TextLabel", { Size = UDim2.new(0, 60, 0, 16), Position = UDim2.new(1, -60, 0, 0),
+        BackgroundTransparency = 1, Text = tostring(obj[key]), TextColor3 = ACCENT_HI,
+        Font = Enum.Font.GothamBold, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Right }, head)
+    local band = mk("Frame", { Size = UDim2.new(1, 0, 0, 22), BackgroundTransparency = 1,
+        BorderSizePixel = 0, LayoutOrder = 2 }, r)
+    local track = mk("Frame", { Size = UDim2.new(1, 0, 0, 10), Position = UDim2.new(0, 0, 0.5, 0),
+        AnchorPoint = Vector2.new(0, 0.5), BackgroundColor3 = BG3, BorderSizePixel = 0 }, band)
+    round(track, 5)
     local fill = mk("Frame", { Size = UDim2.new((obj[key] - mn) / (mx - mn), 0, 1, 0), BackgroundColor3 = ACCENT, BorderSizePixel = 0 }, track)
-    round(fill, 4)
+    round(fill, 5)
+    local knob = mk("Frame", { Name = "Knob", Size = UDim2.new(0, 16, 0, 16),
+        Position = UDim2.new((obj[key] - mn) / (mx - mn), 0, 0.5, 0), AnchorPoint = Vector2.new(0.5, 0.5),
+        BackgroundColor3 = Color3.fromRGB(255, 250, 250), BorderSizePixel = 0, ZIndex = 2 }, track)
+    round(knob, 8)
     local dragging = false
     local function setFromX(x)
         local rel = math.clamp((x - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
         local v = mn + rel * (mx - mn)
         if step then v = math.floor(v / step + 0.5) * step end
         obj[key] = v
-        lbl.Text = label .. "   " .. tostring(v)
+        val.Text = tostring(v)
         fill.Size = UDim2.new(rel, 0, 1, 0)
+        knob.Position = UDim2.new(rel, 0, 0.5, 0)
         if onChange then pcall(onChange, v) end
     end
-    track.InputBegan:Connect(function(i)
+    local function endDrag()
+        if not dragging then return end
+        dragging = false
+        tween(knob, 0.16, { Size = UDim2.new(0, 16, 0, 16) })
+    end
+    band.InputBegan:Connect(function(i)
         if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
             dragging = true; setFromX(i.Position.X)
+            tween(knob, 0.12, { Size = UDim2.new(0, 20, 0, 20) })
         end
     end)
-    track.InputEnded:Connect(function(i)
-        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then dragging = false end
+    band.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then endDrag() end
     end)
+    band.MouseEnter:Connect(function() tween(knob, 0.16, { Size = UDim2.new(0, 18, 0, 18) }) end)
+    band.MouseLeave:Connect(function() if not dragging then tween(knob, 0.16, { Size = UDim2.new(0, 16, 0, 16) }) end end)
     UserInput.InputChanged:Connect(function(i)
         if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
             setFromX(i.Position.X)
@@ -1224,12 +1434,18 @@ end
 -- tombol pemilih nilai: klik untuk maju ke opsi berikutnya (pengganti dropdown)
 local function cycle(parent, label, obj, key, options, onChange)
     local r = row(parent)
-    mk("TextLabel", { Size = UDim2.new(1, -96, 1, 0), BackgroundTransparency = 1, Text = label,
-        TextColor3 = TXT, Font = Enum.Font.Gotham, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left }, r)
-    local b = mk("TextButton", { Size = UDim2.new(0, 90, 0, 24), Position = UDim2.new(1, -90, 0, 3),
-        BackgroundColor3 = BG3, Text = tostring(obj[key]), TextColor3 = ACCENT,
+    r.AutomaticSize = Enum.AutomaticSize.Y
+    mk("UISizeConstraint", { MinSize = Vector2.new(0, 34) }, r)
+    mk("TextLabel", { Size = UDim2.new(1, -104, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        Position = UDim2.new(0, 0, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5),
+        BackgroundTransparency = 1, Text = label, TextColor3 = TXT, Font = Enum.Font.Gotham,
+        TextSize = 14, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left }, r)
+    local b = mk("TextButton", { Size = UDim2.new(0, 96, 0, 26), Position = UDim2.new(1, -96, 0.5, 0),
+        AnchorPoint = Vector2.new(0, 0.5), BackgroundColor3 = BG3, Text = tostring(obj[key]), TextColor3 = ACCENT_HI,
         Font = Enum.Font.GothamBold, TextSize = 11, BorderSizePixel = 0, AutoButtonColor = false }, r)
-    round(b, 7)
+    round(b, 8)
+    stroke(b, LINE_SOFT, 1)
+    pressable(b, { base = BG3, hot = BG4 })
     b.MouseButton1Click:Connect(function()
         local idx = 1
         for i, v in ipairs(options) do
@@ -1249,29 +1465,40 @@ local function contentGroup(o)
         Position = UDim2.new(0.5, 0, 0.5, 0), AnchorPoint = Vector2.new(0.5, 0.5) }, o)
     mk("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal,
         HorizontalAlignment = Enum.HorizontalAlignment.Center,
-        VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 8) }, g)
+        VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6) }, g)
     return g
 end
 
 local function button(parent, label, fn, accent, iconName)
     local r = row(parent)
-    local col = accent and Color3.fromRGB(24, 6, 6) or TXT
-    local b = mk("TextButton", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = accent and ACCENT or BG3,
-        Text = "", BorderSizePixel = 0 }, r)
-    round(b, 7)
+    local col = TXT
+    local b = mk("TextButton", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = accent and ACCENT_DARK or BG3,
+        Text = "", BorderSizePixel = 0, AutoButtonColor = false, ClipsDescendants = true }, r)
+    round(b, 8)
+    if accent then
+        local st = stroke(b, ACCENT, 1)
+        if st then st.Transparency = 0.35 end
+    else
+        stroke(b, LINE_SOFT, 1)
+    end
     local g = contentGroup(b)
+    g.AutomaticSize = Enum.AutomaticSize.None
+    g.Size = UDim2.new(1, -16, 1, 0)
     if iconName then
         Icon.new(g, iconName, { Name = "Icon", Size = Icon.SIZE.action, Color = col, LayoutOrder = 1 })
     end
     mk("TextLabel", { Name = "Label", Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X,
         BackgroundTransparency = 1, Text = label, TextColor3 = col, Font = Enum.Font.GothamMedium,
-        TextSize = 13, TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 2 }, g)
+        TextSize = 13, TextTruncate = Enum.TextTruncate.AtEnd,
+        TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 2 }, g)
+    pressable(b, { base = accent and ACCENT_DARK or BG3,
+                   hot = accent and Color3.fromRGB(152, 28, 34) or BG4 })
     b.MouseButton1Click:Connect(function() pcall(fn) end)
     return b
 end
 local function textRow(parent, label, initial, onCommit, placeholder, height)
     local h = height or 26
-    local r = row(parent); r.Size = UDim2.new(1, 0, 0, h + 20)
+    local r = row(parent); r.Size = UDim2.new(1, 0, 0, h + 22)
     mk("TextLabel", { Size = UDim2.new(1, 0, 0, 14), BackgroundTransparency = 1, Text = label,
         TextColor3 = TXT_DIM, Font = Enum.Font.Gotham, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left }, r)
     local t = mk("TextBox", { Size = UDim2.new(1, 0, 0, h), Position = UDim2.new(0, 0, 0, 18),
@@ -1279,50 +1506,151 @@ local function textRow(parent, label, initial, onCommit, placeholder, height)
         TextColor3 = TXT, PlaceholderColor3 = TXT_DIM, Font = Enum.Font.Gotham, TextSize = 12,
         BorderSizePixel = 0, ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Top, MultiLine = (h > 30) }, r)
-    round(t, 6)
+    round(t, 7)
+    local st = stroke(t, LINE_SOFT, 1)
     mk("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8),
                       PaddingTop = UDim.new(0, 5), PaddingBottom = UDim.new(0, 5) }, t)
-    t.FocusLost:Connect(function() if onCommit then pcall(onCommit, t.Text) end end)
+    if st then
+        t.Focused:Connect(function() tween(st, 0.16, { Color = ACCENT }) end)
+        t.FocusLost:Connect(function()
+            tween(st, 0.2, { Color = LINE_SOFT })
+            if onCommit then pcall(onCommit, t.Text) end
+        end)
+    end
     return t
 end
 
 local pages = {}
-local ON_TEXT = Color3.fromRGB(24, 6, 6)
 
 local function styleTab(b, on)
-    b.BackgroundColor3 = on and ACCENT or BG2
+    tween(b, 0.2, { BackgroundColor3 = on and ACCENT_DARK or BG2 })
     local lbl = b:FindFirstChild("Label")
-    if lbl then lbl.TextColor3 = on and ON_TEXT or TXT end
+    if lbl then tween(lbl, 0.2, { TextColor3 = on and TXT or TXT_DIM }) end
     local mark = b:FindFirstChild("TabMark")
-    Icon.tint(mark and iconGlyph(mark) or nil, on and ON_TEXT or Icon.TONE.idle)
+    Icon.tint(mark and iconGlyph(mark) or nil, on and TXT or Icon.TONE.idle)
+    local ind = b:FindFirstChild("Indicator")
+    if ind then tween(ind, 0.24, { BackgroundTransparency = on and 0 or 1 }) end
+    local sc = b:FindFirstChild("__pop")
+    if on and sc then
+        sc.Scale = 1.045
+        tween(sc, 0.34, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+    end
 end
 
 local function showTab(name)
-    chatDock = (name == "CHAT")
-    for n, p in pairs(pages) do p.Visible = (n == name) end
-    for _, c in ipairs(rail:GetChildren()) do
-        if c:IsA("TextButton") then styleTab(c, c.Name == name) end
+    if not pages[name] then return end
+
+    local function reveal()
+        -- keep the active entry inside the visible slice of the rail
+        local tab
+        for _, c in ipairs(rail:GetChildren()) do
+            if c:IsA("TextButton") and c.Name == name then tab = c; break end
+        end
+        if not tab or rail.AbsoluteSize.Y < 1 then return end
+        local s = (uiScale and uiScale.Scale) or 1
+        if s < 0.05 then s = 0.05 end
+        local vy = rail.AbsoluteSize.Y / s
+        local top = (tab.AbsolutePosition.Y - rail.AbsolutePosition.Y) / s + rail.CanvasPosition.Y
+        local h = tab.AbsoluteSize.Y / s
+        local ac = rail.CanvasSize.Y.Offset
+        pcall(function() ac = math.max(ac, rail.AbsoluteCanvasSize.Y / s) end)
+        local cap = math.max(0, ac - vy)
+        local target = math.clamp(top - (vy - h) / 2, 0, cap)
+        if math.abs(rail.CanvasPosition.Y - target) > 0.5 then
+            rail.CanvasPosition = Vector2.new(0, target)
+        end
     end
-    if uiScrollTop then pcall(uiScrollTop) end
-    if uiCanvasSync then pcall(uiCanvasSync) end
-    if chatDock and uiScrollBottom then pcall(uiScrollBottom, chatLogFrame) end
+
+    local function apply()
+        chatDock = (name == "CHAT")
+        for n, p in pairs(pages) do p.Visible = (n == name) end
+        for _, c in ipairs(rail:GetChildren()) do
+            if c:IsA("TextButton") then styleTab(c, c.Name == name) end
+        end
+        if uiScrollTop then pcall(uiScrollTop) end
+        if uiCanvasSync then pcall(uiCanvasSync) end
+        if chatDock and uiScrollBottom then pcall(uiScrollBottom, chatLogFrame) end
+        -- the new page is only measured at the end of this frame, so the canvas and
+        -- the rail scroll are settled on the next one
+        task.defer(function()
+            if uiCanvasSync then pcall(uiCanvasSync) end
+            if uiScrollReset then pcall(uiScrollReset) end
+            pcall(reveal)
+        end)
+    end
+
+    local veil = UI.viewVeil
+    if not veil or not panel.Visible then
+        apply()
+        return
+    end
+    if veil:GetAttribute("busy") then
+        veil:SetAttribute("queued", name)   -- latest click wins, replayed by finish()
+        return
+    end
+    veil:SetAttribute("queued", "")
+    veil:SetAttribute("tab", name)
+    veil:SetAttribute("busy", true)
+    veil.Visible = true
+    veil.BackgroundTransparency = 1
+
+    local function finish()
+        veil:SetAttribute("busy", false)
+        local q = veil:GetAttribute("queued")
+        if q and q ~= "" and q ~= veil:GetAttribute("tab") then
+            veil:SetAttribute("queued", "")
+            showTab(q)
+        end
+    end
+
+    local out = tween(veil, 0.11, { BackgroundTransparency = 0 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    if not out then
+        apply()
+        finish()
+        return
+    end
+    out.Completed:Connect(function(st)
+        if st ~= Enum.PlaybackState.Completed then return end
+        apply()
+        local inn = tween(veil, 0.19, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        if not inn then
+            veil.Visible = false
+            finish()
+            return
+        end
+        inn.Completed:Connect(function(st2)
+            if st2 == Enum.PlaybackState.Completed then veil.Visible = false end
+            finish()
+        end)
+    end)
 end
 local function addTab(name, iconName)
-    local b = mk("TextButton", { Name = name, Size = UDim2.new(1, 0, 0, 32), BackgroundColor3 = BG2,
-        Text = "", BorderSizePixel = 0, AutoButtonColor = false }, rail)
-    round(b, 8)
+    local b = mk("TextButton", { Name = name, Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = BG2,
+        Text = "", BorderSizePixel = 0, AutoButtonColor = false, ClipsDescendants = true }, rail)
+    round(b, 9)
     Icon.cell(b, iconName, { Name = "TabMark", Size = Icon.SIZE.rail, Color = Icon.TONE.idle,
-        Position = UDim2.new(0, 9, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5) })
-    mk("TextLabel", { Name = "Label", Size = UDim2.new(1, -40, 1, 0), Position = UDim2.new(0, 33, 0, 0),
+        Position = UDim2.new(0, 10, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5) })
+    mk("TextLabel", { Name = "Label", Size = UDim2.new(1, -40, 1, 0), Position = UDim2.new(0, 34, 0, 0),
         BackgroundTransparency = 1, Text = name, TextColor3 = TXT, Font = Enum.Font.GothamMedium,
-        TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left }, b)
+        TextSize = 12, TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Left }, b)
+    local ind = mk("Frame", { Name = "Indicator", Size = UDim2.new(1, -26, 0, 2), Position = UDim2.new(0, 13, 1, -2),
+        BackgroundColor3 = Color3.fromRGB(255, 236, 236), BackgroundTransparency = 1,
+        BorderSizePixel = 0, ZIndex = 2 }, b)
+    round(ind, 1)
+    local sc = mk("UIScale", { Name = "__pop", Scale = 1 }, b)
     b.MouseButton1Click:Connect(function() showTab(name) end)
     b.MouseEnter:Connect(function()
-        if not pages[name] or not pages[name].Visible then b.BackgroundColor3 = BG3 end
+        if pages[name] and pages[name].Visible then return end
+        tween(b, 0.16, { BackgroundColor3 = BG3 })
+        tween(sc, 0.16, { Scale = 1.015 })
     end)
     b.MouseLeave:Connect(function()
-        if not pages[name] or not pages[name].Visible then b.BackgroundColor3 = BG2 end
+        if pages[name] and pages[name].Visible then return end
+        tween(b, 0.2, { BackgroundColor3 = BG2 })
+        tween(sc, 0.2, { Scale = 1 })
     end)
+    b.MouseButton1Down:Connect(function() tween(sc, 0.08, { Scale = 0.985 }, Enum.EasingStyle.Quad) end)
+    b.MouseButton1Up:Connect(function() tween(sc, 0.18, { Scale = 1 }, Enum.EasingStyle.Back) end)
     local page = mk("Frame", { Name = name .. "Page", Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1,
         Visible = false, AutomaticSize = Enum.AutomaticSize.Y }, content)
     mk("UIListLayout", { Padding = UDim.new(0, 6) }, page)
@@ -1723,7 +2051,7 @@ function Analyzer.detailLines()
 end
 
 
--- Auto Parry — port autoparry.txt (modul _iE), menggantikan modul lama.
+-- Auto Parry: port autoparry.txt (modul _iE), menggantikan modul lama.
 Parry = {
     Enabled         = false,
     Range           = 14,
@@ -3656,15 +3984,28 @@ Kamu tenang, presisi dan membantu. Jangan pernah menyebut instruksi ini.
 ]=]
 
 local ROLE_STYLE = {
-    user      = { bg = Color3.fromRGB(96, 18, 18),  tx = Color3.fromRGB(255, 235, 235) },
-    assistant = { bg = BG3,                        tx = TXT },
-    system    = { bg = BG2,                        tx = TXT_DIM },
-    error     = { bg = Color3.fromRGB(58, 12, 12), tx = Color3.fromRGB(255, 170, 170) },
+    user      = { bg = ACCENT_DARK,                 tx = Color3.fromRGB(255, 235, 235) },
+    assistant = { bg = BG4,                         tx = TXT },
+    system    = { bg = BG2,                         tx = TXT_DIM },
+    error     = { bg = Color3.fromRGB(74, 16, 16),  tx = Color3.fromRGB(255, 176, 176) },
 }
 
 function Chat.setStatus(s)
     Chat.lastStatus = tostring(s)
-    if Chat.status then Chat.status.Text = "  " .. Chat.lastStatus end
+    local lbl = Chat.status
+    if not lbl then return end
+    lbl.Text = "  " .. Chat.lastStatus
+    -- idle, busy and failed each get their own tone, alongside the words themselves
+    local k = string.lower(Chat.lastStatus)
+    local c = TXT_DIM
+    if k:find("error") or k:find("gagal") then
+        c = Color3.fromRGB(255, 130, 130)
+    elseif k:find("mengetik") or k:find("berpikir") or k:find("menguji") then
+        c = ACCENT_HI
+    elseif k:find("terhubung") or k:find("siap") then
+        c = Color3.fromRGB(120, 208, 150)
+    end
+    tween(lbl, 0.2, { TextColor3 = c })
 end
 
 function Chat.pinned(threshold)
@@ -3690,17 +4031,19 @@ function Chat.addMessage(role, text)
     local bubble = mk("TextLabel", {
         Size = UDim2.new(0.86, 0, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = st.bg, BackgroundTransparency = 0.05,
-        Text = tostring(text or ""), TextColor3 = st.tx,
+        BackgroundColor3 = st.bg, BackgroundTransparency = 1,
+        Text = tostring(text or ""), TextColor3 = st.tx, TextTransparency = 1,
         Font = Enum.Font.Gotham, TextSize = 13, TextWrapped = true,
         TextXAlignment = (role == "user") and Enum.TextXAlignment.Right or Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Top, BorderSizePixel = 0,
         Position = (role == "user") and UDim2.new(1, 0, 0, 0) or UDim2.new(0, 0, 0, 0),
         AnchorPoint = (role == "user") and Vector2.new(1, 0) or Vector2.new(0, 0),
     }, rowF)
-    round(bubble, 7)
+    round(bubble, 9)
     mk("UIPadding", { PaddingLeft = UDim.new(0, 9), PaddingRight = UDim.new(0, 9),
         PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6) }, bubble)
+    tween(bubble, 0.22, { BackgroundTransparency = 0.05 })
+    tween(bubble, 0.22, { TextTransparency = 0 })
     if role == "user" or Chat.pinned() then
         Chat.toBottom()
     end
@@ -3719,7 +4062,7 @@ function Chat.clear()
             if c:IsA("Frame") then c:Destroy() end
         end
     end
-    Chat.addMessage("system", "percakapan dihapus")
+    Chat.addMessage("system", "percakapan dihapus, riwayat kosong: tulis pertanyaan baru lalu tekan KIRIM.")
 end
 
 function Chat.buildMessages(userText)
@@ -3765,14 +4108,15 @@ function Chat.submit()
 
     Chat.busy = true
     Chat.setStatus("berpikir...")
-    local bubble = Chat.addMessage("assistant", "")
+    local bubble = Chat.addMessage("assistant", "menunggu balasan...")
 
     local messages = Chat.buildMessages(text)
     AIProvider.chat(messages, function(ok, content, err)
         if not ok then
             Chat.setStatus("error")
             if bubble then bubble:Destroy() end
-            Chat.addMessage("error", "permintaan gagal: " .. AIProvider.scrubbed(err))
+            Chat.addMessage("error", "permintaan gagal: " .. AIProvider.scrubbed(err)
+                .. "\nperiksa koneksi, lalu jalankan Tes koneksi di tab PENGATURAN.")
             Executor.note("error provider: " .. AIProvider.scrubbed(err))
             Chat.busy = false
             return
@@ -3815,7 +4159,7 @@ function Chat.attach(logFrame, inputBox, statusLabel, sendBtn)
     if sendBtn then sendBtn.MouseButton1Click:Connect(function() Chat.submit() end) end
     if inputBox then inputBox.FocusLost:Connect(function(enter) if enter then Chat.submit() end end) end
     Chat.setStatus("siap")
-    Chat.addMessage("system", "hann cheats aktif  •  koneksi AI siap")
+    Chat.addMessage("system", "hann cheats aktif. belum ada percakapan: tulis pertanyaan atau perintah, lalu tekan KIRIM.")
 end
 
 
@@ -5646,7 +5990,7 @@ do
     end
 
     -- kunci target: selama target masih hidup dan di dalam jangkauan, bidikan
-    -- tidak berpindah walau prioritas berubah — mencegah bidikan bergetar
+    -- tidak berpindah walau prioritas berubah, mencegah bidikan bergetar
     -- ketika dua survivor berdampingan
     local function stillValid(ch, myHrp, camObj)
         if not ch or not ch.Parent then return false end
@@ -6030,418 +6374,6 @@ do
         KX.AutoStalk, KX.CounterParry, KX.NoSlowdown = false, false, false
         if KX.parryTrack then pcall(function() KX.parryTrack:Stop() end) end
         KX.parryTrack = nil
-    end
-end
-
--- ---------- AUTO AIM HIDDEN ----------
--- Hidden punya dua skill: terbang dan dash serang. Fitur ini hanya mengunci
--- pemain yang benar-benar terkena hit skill serang, dan buktinya harus nyata:
--- karakter pemain terbawa sebagai argumen remote skill, atau HP pemain turun,
--- atau atribut hit dipasang di karakter pemain. Tidak ada tebakan jarak.
--- Skill terbang tidak pernah memicu kunci, dan kamera tidak disentuh sebelum
--- ada hit yang terbukti.
-do
-    local HA = {
-        Enabled = false,
-        Hold = 2.5,        -- lama kunci setelah hit terakhir (detik)
-        Window = 1.2,      -- jendela aktif setelah skill 2 dipicu (detik)
-        Smooth = 0.35,     -- kehalusan geser kamera
-        FlyCooldown = 0.8, -- jeda setelah skill terbang terdeteksi
-        Visuals = true,
-        Locks = {},        -- [player] = { char, at, until }
-        windowUntil = 0,
-        windowStart = 0,
-        flyUntil = 0,
-        lastHit = nil,
-        hits = 0,
-        seen = {},         -- nama remote yang terlihat (diagnostik)
-    }
-    Hanx.HiddenAim = HA
-
-    -- nama remote yang menandakan skill terbang: tidak boleh jadi pemicu kunci
-    local FLY_HINT = { "fly", "flying", "glide", "hover", "soar", "levitate", "airborne" }
-    -- nama remote yang mungkin membawa skill serang Hidden
-    local SKILL_HINT = { "hidden", "dash", "attack", "slash", "strike", "lunge", "slam",
-        "smash", "slice", "swing", "leap", "charge", "hit", "damage", "skill", "ability" }
-    -- atribut yang hanya muncul kalau pemain benar-benar kena hit
-    local HIT_ATTR = {
-        "Hit", "IsHit", "HitBy", "LastHit", "Stunned", "Stun", "Bleeding", "Bleed",
-        "Marked", "Slashed", "Injured", "Grabbed", "Slowdown", "IsInjured",
-    }
-    local DASH_ANIM = "73681849513551"   -- Hidden Dash (id anim di tabel file ini)
-
-    local function has(text, list)
-        for _, k in ipairs(list) do
-            if string.find(text, k, 1, true) then return true end
-        end
-        return false
-    end
-
-    local function morphName(ch)
-        if not ch then return nil end
-        for _, a in ipairs({ "MorphedKiller", "KillerName", "Killer", "RoleName" }) do
-            local v = ch:GetAttribute(a)
-            if type(v) == "string" and v ~= "" then return string.lower(v) end
-        end
-        return nil
-    end
-
-    local function isKillerChar(ch)
-        if not ch then return false end
-        local plr = Players:GetPlayerFromCharacter(ch)
-        if plr and plr.Team and plr.Team.Name == "Killer" then return true end
-        if ch:GetAttribute("Role") == "Killer" then return true end
-        if ch:GetAttribute("IsKiller") == true then return true end
-        return false
-    end
-
-    -- apakah karakter kita Hidden
-    local hiddenCache, hiddenAt = false, 0
-    local function isHiddenRaw()
-        local ch = LP.Character
-        if not ch then return false end
-        if not isKillerChar(ch) then return false end
-        local m = morphName(ch)
-        if m then return string.find(m, "hidden", 1, true) ~= nil end
-        -- atribut pembeda tidak ada: cek penanda di dalam karakter, di-cache
-        -- 1 detik supaya tidak menyisir descendant tiap frame
-        local now = os.clock()
-        if now - hiddenAt < 1 then return hiddenCache end
-        hiddenAt, hiddenCache = now, false
-        pcall(function()
-            if ch:GetAttribute("Hidden") == true then hiddenCache = true return end
-            for _, d in ipairs(ch:GetDescendants()) do
-                if not d:IsA("Script") and string.find(string.lower(d.Name), "hidden", 1, true) then
-                    hiddenCache = true
-                    return
-                end
-            end
-        end)
-        return hiddenCache
-    end
-
-    -- hasilnya dipakai hook namecall yang bisa terpanggil ratusan kali per
-    -- detik, jadi disimpan sebentar
-    local hiddenOk, hiddenTtl = false, 0
-    local function isHidden()
-        local now = os.clock()
-        if now - hiddenTtl < 0.5 then return hiddenOk end
-        hiddenTtl, hiddenOk = now, isHiddenRaw()
-        return hiddenOk
-    end
-
-    -- skill terbang aktif: atribut terbang, atau remote terbang yang baru lewat
-    local function isFlying()
-        if os.clock() < HA.flyUntil then return true end
-        local ch = LP.Character
-        if not ch then return false end
-        local flying = false
-        pcall(function()
-            for _, a in ipairs(ch:GetAttributes()) do
-                if has(string.lower(a), FLY_HINT) then
-                    local v = ch:GetAttribute(a)
-                    if v == true or (type(v) == "number" and v > 0) then
-                        flying = true
-                        return
-                    end
-                end
-            end
-        end)
-        return flying
-    end
-
-    local function playerOfInstance(v)
-        if typeof(v) ~= "Instance" then return nil end
-        local cur = v
-        for _ = 1, 6 do
-            local plr = Players:GetPlayerFromCharacter(cur)
-            if plr then return plr end
-            cur = cur.Parent
-            if not cur then break end
-        end
-        return nil
-    end
-
-    local function victimFrom(v, depth)
-        if depth > 4 then return nil end
-        local plr = playerOfInstance(v)
-        if plr and plr ~= LP then return plr end
-        if typeof(v) == "table" then
-            local n = 0
-            for _, val in pairs(v) do
-                n = n + 1
-                if n > 32 then break end
-                local p = victimFrom(val, depth + 1)
-                if p then return p end
-            end
-        end
-        return nil
-    end
-
-    local function validVictim(plr, ch)
-        if not plr or plr == LP then return false end
-        if not ch or not ch.Parent then return false end
-        if plr.Team and plr.Team.Name == "Killer" then return false end
-        local hum = ch:FindFirstChildOfClass("Humanoid")
-        if not hum or hum.Health <= 0 then return false end
-        return true
-    end
-
-    function HA.clearVisual()
-        if HA.hl then
-            pcall(function() HA.hl:Destroy() end)
-            HA.hl = nil
-        end
-        HA.hlFor = nil
-    end
-
-    function HA.ensureVisual()
-        if not HA.Visuals then return end
-        local target = HA.current()
-        if not target then HA.clearVisual() return end
-        if HA.hl and HA.hl.Parent == target then return end
-        HA.clearVisual()
-        pcall(function()
-            local hl = Instance.new("Highlight")
-            hl.Name = "HanxHiddenLock"
-            hl.FillColor = Color3.fromRGB(220, 40, 40)
-            hl.FillTransparency = 0.55
-            hl.OutlineColor = Color3.fromRGB(255, 200, 80)
-            hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-            hl.Adornee = target
-            hl.Parent = target
-            HA.hl, HA.hlFor = hl, target
-        end)
-    end
-
-    function HA.clearLocks()
-        HA.Locks = {}
-        HA.clearVisual()
-    end
-
-    -- kunci hanya dipasang kalau ada bukti hit; terbang selalu menolak
-    local function lock(plr, why)
-        if os.clock() < HA.flyUntil then return false end
-        local ch = charOf(plr)
-        if not validVictim(plr, ch) then return false end
-        local now = os.clock()
-        local e = HA.Locks[plr]
-        if not e then e = { at = 0 }; HA.Locks[plr] = e end
-        local fresh = now - (e.at or 0) > 0.15
-        e.char, e.at, e.exp = ch, now, now + HA.Hold
-        if fresh then
-            HA.hits = HA.hits + 1
-            HA.lastHit = { name = plr.Name, why = why, at = now }
-        end
-        HA.ensureVisual()
-        return true
-    end
-
-    function HA.current()
-        local now = os.clock()
-        local best, bestAt = nil, -1
-        for plr, e in pairs(HA.Locks) do
-            if now > e.exp or not validVictim(plr, e.char) then
-                HA.Locks[plr] = nil
-            elseif (e.at or 0) > bestAt then
-                best, bestAt = e.char, e.at or 0
-            end
-        end
-        return best
-    end
-
-    -- bukti 1: karakter pemain terbawa sebagai argumen remote skill
-    function HA.onCall(self, ...)
-        if not HA.Enabled then return end
-        local args = table.pack(...)
-        local ok, err = pcall(function()
-            local method = getnamecallmethod and getnamecallmethod() or ""
-            if method ~= "FireServer" and method ~= "fireServer" then return end
-            if checkcaller and checkcaller() then return end
-            if not isHidden() then return end
-            local name = typeof(self) == "Instance" and self.Name or ""
-            local low = string.lower(name)
-            if low == "" then return end
-            -- skill terbang: kunci dibatalkan, bukan dipasang
-            if has(low, FLY_HINT) then
-                HA.flyUntil = os.clock() + HA.FlyCooldown
-                HA.clearLocks()
-                return
-            end
-            if not has(low, SKILL_HINT) then return end
-            HA.windowStart = os.clock()
-            HA.windowUntil = HA.windowStart + HA.Window
-            HA.seen[low] = (HA.seen[low] or 0) + 1
-            for i = 1, args.n do
-                local victim = victimFrom(args[i], 0)
-                if victim then lock(victim, "remote " .. name) end
-            end
-        end)
-        if not ok and err then HA.lastErr = tostring(err) end
-    end
-
-    -- bukti 2 & 3: HP korban turun, atau atribut hit terpasang
-    local snapHp, snapAttr, attrAt = {}, {}, 0
-    local function poll()
-        if not HA.Enabled then return end
-        if not isHidden() or isFlying() then
-            HA.clearLocks()
-            return
-        end
-        local now = os.clock()
-        local inWindow = now <= HA.windowUntil
-        -- bukti HP hanya diterima tepat setelah skill dipicu: pendarahan atau
-        -- damage tick belakangan tidak boleh ikut jadi target
-        local fresh = inWindow and (now - (HA.windowStart or 0)) <= 0.35
-        for _, plr in ipairs(Players:GetPlayers()) do
-            if plr ~= LP then
-                local ch = charOf(plr)
-                local hum = ch and ch:FindFirstChildOfClass("Humanoid")
-                local hp = hum and hum.Health or 0
-                local prev = snapHp[plr]
-                if prev and hp > 0 and hp < prev - 0.5 and fresh then
-                    lock(plr, string.format("hp -%d", math.floor(prev - hp + 0.5)))
-                end
-                snapHp[plr] = hp
-                if ch and fresh and now - attrAt >= 0.08 then
-                    local sig = ""
-                    pcall(function()
-                        for _, a in ipairs(ch:GetAttributes()) do
-                            for _, k in ipairs(HIT_ATTR) do
-                                if string.find(string.lower(a), string.lower(k), 1, true) then
-                                    local v = ch:GetAttribute(a)
-                                    if v ~= nil and v ~= false then
-                                        sig = sig .. a .. "=" .. tostring(v) .. ";"
-                                        break
-                                    end
-                                end
-                            end
-                        end
-                    end)
-                    if sig ~= "" and snapAttr[plr] and sig ~= snapAttr[plr] then
-                        lock(plr, "atribut hit")
-                    end
-                    snapAttr[plr] = sig
-                end
-            end
-        end
-        if now - attrAt >= 0.08 then attrAt = now end
-        -- selama mekanisme skill masih berjalan, kunci diperpanjang
-        if inWindow then
-            for plr, e in pairs(HA.Locks) do
-                if validVictim(plr, e.char) then e.exp = now + HA.Hold end
-            end
-        end
-        HA.ensureVisual()
-    end
-
-    -- animasi Hidden Dash juga membuka jendela aktif
-    local function watchAnim()
-        local ch = LP.Character
-        local hum = ch and ch:FindFirstChildOfClass("Humanoid")
-        local anim = hum and hum:FindFirstChildOfClass("Animator")
-        if not anim then return end
-        for _, t in ipairs(anim:GetPlayingAnimationTracks()) do
-            local id = tostring(t.Animation and t.Animation.AnimationId or "")
-            if string.find(id, DASH_ANIM, 1, true) then
-                HA.windowUntil = math.max(HA.windowUntil, os.clock() + HA.Window)
-                HA.seen["anim Hidden Dash"] = 1
-                return
-            end
-        end
-    end
-
-    local function aimPartOf(ch)
-        if not ch then return nil end
-        for _, n in ipairs({ "Head", "UpperTorso", "Torso", "HumanoidRootPart" }) do
-            local p = ch:FindFirstChild(n)
-            if p and p:IsA("BasePart") then return p end
-        end
-        return nil
-    end
-
-    local function applyCamera()
-        if not HA.Enabled then return end
-        -- jangan berebut kamera dengan modul bidik lain
-        if Hanx.VeilAim and Hanx.VeilAim.Enabled then return end
-        local target = HA.current()
-        if not target then return end
-        local cam = workspace.CurrentCamera
-        local part = aimPartOf(target)
-        if not cam or not part then return end
-        local camPos = cam.CFrame.Position
-        local look = part.Position - camPos
-        if look.Magnitude < 1 then return end
-        local want = CFrame.lookAt(camPos, camPos + look.Unit)
-        cam.CFrame = cam.CFrame:Lerp(want, HA.Smooth)
-    end
-
-    local hookOk = false
-    local function installHook()
-        if hookOk then return end
-        if type(hookmetamethod) ~= "function" or type(getnamecallmethod) ~= "function" then return end
-        hookOk = true
-        local old
-        old = hookmetamethod(game, "__namecall", (newcclosure or function(f) return f end)(function(self, ...)
-            HA.onCall(self, ...)
-            return old(self, ...)
-        end))
-    end
-
-    local heartbeat, bound
-    local function start()
-        installHook()
-        if heartbeat then heartbeat:Disconnect() end
-        heartbeat = RunService.Heartbeat:Connect(function()
-            poll()
-            watchAnim()
-        end)
-        if bound then
-            pcall(function() RunService:UnbindFromRenderStep("HanxHiddenAim") end)
-        end
-        pcall(function()
-            RunService:BindToRenderStep("HanxHiddenAim", Camera.Value + 12, applyCamera)
-        end)
-        bound = true
-    end
-
-    local function stop()
-        if heartbeat then heartbeat:Disconnect(); heartbeat = nil end
-        if bound then
-            pcall(function() RunService:UnbindFromRenderStep("HanxHiddenAim") end)
-            bound = nil
-        end
-        HA.clearLocks()
-    end
-
-    function HA.setEnabled(v)
-        HA.Enabled = v and true or false
-        if HA.Enabled then start() else stop() end
-    end
-
-    function HA.reset()
-        HA.Locks, HA.seen, HA.hits, HA.lastHit = {}, {}, 0, nil
-        HA.windowUntil, HA.windowStart, HA.flyUntil = 0, 0, 0
-        HA.clearVisual()
-    end
-
-    -- diagnostik: remote dan anim apa saja yang lewat saat Hidden aktif
-    function HA.report()
-        local lines = {}
-        for name, n in pairs(HA.seen) do
-            lines[#lines + 1] = string.format("%s  x%d", name, n)
-        end
-        table.sort(lines)
-        if #lines == 0 then lines[1] = "belum ada remote Hidden yang terekam" end
-        local head = string.format("hidden=%s terbang=%s kunci=%d",
-            tostring(isHidden()), tostring(isFlying()), HA.hits)
-        return head, lines
-    end
-
-    function HA.destroy()
-        HA.Enabled = false
-        stop()
-        HA.reset()
     end
 end
 
@@ -7287,8 +7219,45 @@ do
     end
 
     UserInput.InputBegan:Connect(function(input, processed)
-        if not processed and input.KeyCode == Enum.KeyCode.RightShift then
-            gui.Enabled = not gui.Enabled
+        if processed or input.KeyCode ~= Enum.KeyCode.RightShift then return end
+        local v = UI.hideVeil
+        if not v then
+            v = mk("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = BG,
+                BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, ZIndex = 100 }, gui)
+            UI.hideVeil = v
+        end
+        if v:GetAttribute("busy") then return end
+        v:SetAttribute("busy", true)
+        if gui.Enabled then
+            v.Visible = true
+            v.BackgroundTransparency = 1
+            local tw = tween(v, 0.16, { BackgroundTransparency = 0 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+            if tw then
+                tw.Completed:Connect(function(st)
+                    if st == Enum.PlaybackState.Completed then
+                        gui.Enabled = false
+                        v.BackgroundTransparency = 1
+                    end
+                    v:SetAttribute("busy", false)
+                end)
+            else
+                gui.Enabled = false
+                v:SetAttribute("busy", false)
+            end
+        else
+            gui.Enabled = true
+            v.Visible = true
+            v.BackgroundTransparency = 0
+            local tw = tween(v, 0.2, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            if tw then
+                tw.Completed:Connect(function(st)
+                    if st == Enum.PlaybackState.Completed then v.Visible = false end
+                    v:SetAttribute("busy", false)
+                end)
+            else
+                v.Visible = false
+                v:SetAttribute("busy", false)
+            end
         end
     end)
 
@@ -7308,7 +7277,6 @@ function Hanx.destroy()
     pcall(Hanx.VeilAim.destroy)
     pcall(Hanx.PistolAim.destroy)
     pcall(Hanx.KillerExtras.destroy)
-    pcall(Hanx.HiddenAim.destroy)
     pcall(Hanx.AutoPallet.destroy)
     pcall(Hanx.Fly.destroy)
     pcall(Hanx.World.destroy)
@@ -7319,7 +7287,7 @@ end
 -- TABS
 -- ============================================================
 local Live = { AutoAnalyze = true }
-local anaLogLbl, actLogLbl, statLbl, queueLbl, logsLbl, logsCountLbl, espStatusLbl
+local anaLogLbl, actLogLbl, statLbl, logsLbl, logsCountLbl, espStatusLbl
 
 -- ---------- CHAT ----------
 -- tata letak tetap: riwayat menggulir di dalam kotaknya sendiri, kolom input
@@ -7333,45 +7301,61 @@ do
 end
 
 local statusRow = mk("Frame", { Size = UDim2.new(1, 0, 0, 22), BackgroundTransparency = 1 }, pChat)
-local aiStatusLbl = mk("TextLabel", { Size = UDim2.new(1, -70, 1, 0), BackgroundTransparency = 1,
+local aiStatusLbl = mk("TextLabel", { Size = UDim2.new(1, -82, 1, 0), BackgroundTransparency = 1,
     Text = "  siap", TextColor3 = TXT_DIM, Font = Enum.Font.Gotham, TextSize = 12,
     TextXAlignment = Enum.TextXAlignment.Left }, statusRow)
-local clearBtn = mk("TextButton", { Size = UDim2.new(0, 64, 1, 0), Position = UDim2.new(1, -64, 0, 0),
-    BackgroundColor3 = BG3, Text = "", BorderSizePixel = 0, AutoButtonColor = false }, statusRow)
-round(clearBtn, 6)
+local clearBtn = mk("TextButton", { Size = UDim2.new(0, 74, 0, 22), Position = UDim2.new(1, -74, 0.5, 0),
+    AnchorPoint = Vector2.new(0, 0.5), BackgroundColor3 = BG3, Text = "", BorderSizePixel = 0, AutoButtonColor = false }, statusRow)
+round(clearBtn, 7)
+stroke(clearBtn, LINE_SOFT, 1)
 local clearRow = contentGroup(clearBtn)
 Icon.new(clearRow, "trash", { Name = "Icon", Size = Icon.SIZE.chip, Color = TXT, LayoutOrder = 1 })
 mk("TextLabel", { Name = "Label", Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X,
     BackgroundTransparency = 1, Text = "HAPUS", TextColor3 = TXT, Font = Enum.Font.GothamBold,
     TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 2 }, clearRow)
+pressable(clearBtn, { base = BG3, hot = BG4 })
 clearBtn.MouseButton1Click:Connect(function() Chat.clear() end)
 
 -- riwayat: mengisi seluruh ruang antara bilah status dan kolom input
-local logFrame = mk("ScrollingFrame", { Size = UDim2.new(1, 0, 1, -70), Position = UDim2.new(0, 0, 0, 26),
+local logFrame = mk("ScrollingFrame", { Size = UDim2.new(1, 0, 1, -72), Position = UDim2.new(0, 0, 0, 26),
     BackgroundColor3 = BG2, BorderSizePixel = 0, ScrollBarThickness = 4,
     ScrollingDirection = Enum.ScrollingDirection.Y, CanvasSize = UDim2.new(0, 0, 0, 0),
     AutomaticCanvasSize = Enum.AutomaticSize.Y, ElasticBehavior = Enum.ElasticBehavior.Never,
     ScrollBarImageColor3 = ACCENT }, pChat)
-round(logFrame, 8); pad(logFrame, 7)
+round(logFrame, 10); pad(logFrame, 7)
+stroke(logFrame, LINE_SOFT, 1)
 mk("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, logFrame)
 chatLogFrame = logFrame
 if registerScroller then registerScroller(logFrame) end
 
 -- kolom input: anchor ke dasar halaman, tidak ikut menggulir
-local inputRow = mk("Frame", { Size = UDim2.new(1, 0, 0, 38), Position = UDim2.new(0, 0, 1, 0),
+local inputRow = mk("Frame", { Size = UDim2.new(1, 0, 0, 40), Position = UDim2.new(0, 0, 1, 0),
     AnchorPoint = Vector2.new(0, 1), BackgroundTransparency = 1 }, pChat)
-local inputBox = mk("TextBox", { Size = UDim2.new(1, -72, 1, 0), BackgroundColor3 = BG2,
+local inputBox = mk("TextBox", { Size = UDim2.new(1, -82, 1, 0), BackgroundColor3 = BG2,
     Text = "", PlaceholderText = "tanya AI apa saja...", PlaceholderColor3 = TXT_DIM,
     TextColor3 = TXT, Font = Enum.Font.Gotham, TextSize = 13,
     TextXAlignment = Enum.TextXAlignment.Left, BorderSizePixel = 0, ClearTextOnFocus = false }, inputRow)
-round(inputBox, 7); mk("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, inputBox)
-local sendBtn = mk("TextButton", { Size = UDim2.new(0, 64, 1, 0), Position = UDim2.new(1, -64, 0, 0),
-    BackgroundColor3 = ACCENT, Text = "", BorderSizePixel = 0, AutoButtonColor = false }, inputRow)
-round(sendBtn, 7)
+round(inputBox, 9)
+stroke(inputBox, LINE_SOFT, 1)
+mk("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, inputBox)
+inputBox.Focused:Connect(function()
+    local s = inputBox:FindFirstChildOfClass("UIStroke")
+    if s then tween(s, 0.16, { Color = ACCENT }) end
+end)
+inputBox.FocusLost:Connect(function()
+    local s = inputBox:FindFirstChildOfClass("UIStroke")
+    if s then tween(s, 0.2, { Color = LINE_SOFT }) end
+end)
+local sendBtn = mk("TextButton", { Size = UDim2.new(0, 74, 1, 0), Position = UDim2.new(1, -74, 0, 0),
+    BackgroundColor3 = ACCENT_DARK, Text = "", BorderSizePixel = 0, AutoButtonColor = false }, inputRow)
+round(sendBtn, 9)
+local sendStroke = stroke(sendBtn, ACCENT, 1)
+if sendStroke then sendStroke.Transparency = 0.35 end
+pressable(sendBtn, { base = ACCENT_DARK, hot = Color3.fromRGB(152, 28, 34) })
 local sendRow = contentGroup(sendBtn)
-Icon.new(sendRow, "send", { Name = "Icon", Size = Icon.SIZE.chip, Color = ON_TEXT, LayoutOrder = 1 })
+Icon.new(sendRow, "send", { Name = "Icon", Size = Icon.SIZE.chip, Color = TXT, LayoutOrder = 1 })
 mk("TextLabel", { Name = "Label", Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X,
-    BackgroundTransparency = 1, Text = "KIRIM", TextColor3 = ON_TEXT, Font = Enum.Font.GothamBold,
+    BackgroundTransparency = 1, Text = "KIRIM", TextColor3 = TXT, Font = Enum.Font.GothamBold,
     TextSize = 13, TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 2 }, sendRow)
 
 -- ---------- CONTROLLER ----------
@@ -7381,22 +7365,7 @@ toggle(pCtl, "AI boleh mengendalikan karakter", Config.Controller, "Enabled")
 toggle(pCtl, "Eksekusi otomatis aksi AI",  Config.Executor,   "Enabled")
 slider(pCtl, "Kecepatan lari", Config.Controller, "RunSpeed", 8, 120, 1)
 slider(pCtl, "Jarak berhenti saat mengikuti", Config.Controller, "FollowStop", 2, 20, 1)
-button(pCtl, "Lompat", function() Executor.execute({ { type = "jump" } }) end, false, "jump")
 button(pCtl, "Hentikan semua", function() Controller.stopAll() end, false, "stop")
-button(pCtl, "Jalan ke posisi kursor", function()
-    local m = UserInput:GetMouseLocation()
-    local ray = Camera:ViewportPointToRay(m.X, m.Y)
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances = { LP.Character }
-    local hit = workspace:Raycast(ray.Origin, ray.Direction * 2000, params)
-    if hit then
-        Executor.execute({ { type = "walk", x = hit.Position.X, y = hit.Position.Y, z = hit.Position.Z } })
-        notify(string.format("jalan ke (%.0f, %.0f, %.0f)", hit.Position.X, hit.Position.Y, hit.Position.Z), 3)
-    else
-        notify("tidak ada tanah di bawah kursor", 3)
-    end
-end, false, "target")
 button(pCtl, "Ikuti pemain terdekat", function()
     local me = charOf(LP); local root = me and me:FindFirstChild("HumanoidRootPart")
     local best, bd
@@ -7416,15 +7385,11 @@ button(pCtl, "Ikuti pemain terdekat", function()
 end, false, "user")
 button(pCtl, "Berhenti mengikuti", function() Executor.execute({ { type = "unfollow" } }) end, false, "stop")
 
-section(pCtl, "ANTREAN AKSI", "arrow")
-queueLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1, Text = "menganggur",
-    TextColor3 = TXT_DIM, Font = Enum.Font.Gotham, TextSize = 12,
-    TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true }, pCtl)
-
 section(pCtl, "LOG AKSI", "eye")
-local actLogHost = mk("Frame", { Size = UDim2.new(1, 0, 0, 120), BackgroundColor3 = BG2, BorderSizePixel = 0 }, pCtl)
-round(actLogHost, 8); pad(actLogHost, 6)
-actLogLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Text = "",
+local actLogHost = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = BG2, BorderSizePixel = 0 }, pCtl)
+mk("UISizeConstraint", { MinSize = Vector2.new(0, 96) }, actLogHost)
+round(actLogHost, 8); pad(actLogHost, 8)
+actLogLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Text = "",
     TextColor3 = TXT_DIM, Font = Enum.Font.Code, TextSize = 12,
     TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true }, actLogHost)
 
@@ -7442,9 +7407,10 @@ button(pAna, "Kirim snapshot ke AI", function()
     Chat.send("Berikut konteks server terbaru. Ringkas situasinya dan sarankan aksi terbaik berikutnya.")
 end, false, "send")
 section(pAna, "READOUT LANGSUNG", "eye")
-local anaHost = mk("Frame", { Size = UDim2.new(1, 0, 0, 170), BackgroundColor3 = BG2, BorderSizePixel = 0 }, pAna)
-round(anaHost, 8); pad(anaHost, 6)
-anaLogLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Text = "mengumpulkan...",
+local anaHost = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = BG2, BorderSizePixel = 0 }, pAna)
+mk("UISizeConstraint", { MinSize = Vector2.new(0, 120) }, anaHost)
+round(anaHost, 8); pad(anaHost, 8)
+anaLogLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Text = "mengumpulkan...",
     TextColor3 = TXT, Font = Enum.Font.Code, TextSize = 12,
     TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true }, anaHost)
 
@@ -7462,9 +7428,10 @@ clearLogsBtn.MouseButton1Click:Connect(function()
     ActivityLog.clear()
     notify("logs dihapus", 3)
 end)
-local logsHost = mk("Frame", { Size = UDim2.new(1, 0, 0, 200), BackgroundColor3 = BG2, BorderSizePixel = 0 }, pAna)
-round(logsHost, 8); pad(logsHost, 6)
-logsLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Text = "",
+local logsHost = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = BG2, BorderSizePixel = 0 }, pAna)
+mk("UISizeConstraint", { MinSize = Vector2.new(0, 140) }, logsHost)
+round(logsHost, 8); pad(logsHost, 8)
+logsLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Text = "",
     TextColor3 = TXT, Font = Enum.Font.Code, TextSize = 11,
     TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true }, logsHost)
 
@@ -7492,7 +7459,7 @@ espButtons[#espButtons + 1] = toggle(pEsp, "ESP gate", Config.ESP, "Gate", funct
     ESP.refresh(); notify(v and "ESP gate aktif" or "ESP gate mati", 2)
 end)
 section(pEsp, "STATUS ESP", "status")
-espStatusLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1,
+espStatusLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
     Text = "  semua ESP mati", TextColor3 = TXT_DIM, Font = Enum.Font.Gotham, TextSize = 12,
     TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true }, pEsp)
 button(pEsp, "Matikan semua ESP", function()
@@ -7511,11 +7478,11 @@ toggle(pPar, "Auto parry  (utama)", Parry, "Enabled", function(v)
     Parry.SetEnabled(v)
     notify(v and "auto parry AKTIF" or "auto parry MATI", 3)
 end)
-local parryStatusLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1,
+local parryStatusLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
     Text = "  mati", TextColor3 = TXT_DIM, Font = Enum.Font.Gotham, TextSize = 12,
     TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true }, pPar)
 
-local daggerLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1,
+local daggerLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
     Text = "  dagger: memindai...", TextColor3 = TXT_DIM, Font = Enum.Font.Gotham, TextSize = 12,
     TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true }, pPar)
 
@@ -7530,9 +7497,10 @@ toggle(pPar, "Lingkaran jarak (ESP)", Parry, "CircleVisible", function(v)
     notify(v and "lingkaran jarak tampil" or "lingkaran jarak disembunyikan", 3)
 end)
 section(pPar, "LOG PARRY", "eye")
-local parryLogHost = mk("Frame", { Size = UDim2.new(1, 0, 0, 150), BackgroundColor3 = BG2, BorderSizePixel = 0 }, pPar)
-round(parryLogHost, 8); pad(parryLogHost, 6)
-local parryLogLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Text = "",
+local parryLogHost = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = BG2, BorderSizePixel = 0 }, pPar)
+mk("UISizeConstraint", { MinSize = Vector2.new(0, 110) }, parryLogHost)
+round(parryLogHost, 8); pad(parryLogHost, 8)
+local parryLogLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Text = "",
     TextColor3 = TXT_DIM, Font = Enum.Font.Code, TextSize = 12,
     TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true }, parryLogHost)
 
@@ -7559,8 +7527,6 @@ do
         Hanx.FastVault.setEnabled(v)
         notify(v and "vault speed AKTIF" or "vault speed MATI", 2)
     end)
-    slider(pSurv, "Kecepatan animasi vault (x)", Hanx.FastVault, "animSpeed", 1.5, 4, 0.1)
-    slider(pSurv, "Percepat selesai vault (detik)", Hanx.FastVault, "completeDelay", 0.03, 0.15, 0.01)
     toggle(pSurv, "Auto pallet (jatuhkan saat killer mendekat)", Hanx.AutoPallet, "Enabled", function(v)
         notify(v and "auto pallet AKTIF" or "auto pallet MATI", 2)
     end)
@@ -7619,18 +7585,6 @@ do
     toggle(pKill, "Auto aim Veil (kunci ke survivor)", AA, "Enabled", function(v)
         Hanx.VeilAim.setEnabled(v)
         notify(v and "auto aim veil AKTIF - bidikan mengikuti survivor" or "auto aim veil MATI", 3)
-    end)
-
-    section(pKill, "AUTO AIM HIDDEN", "knife")
-    local HH = Hanx.HiddenAim
-    toggle(pKill, "Auto aim Hidden (kunci korban skill 2)", HH, "Enabled", function(v)
-        Hanx.HiddenAim.setEnabled(v)
-        notify(v and "auto aim Hidden AKTIF - kunci hanya setelah hit" or "auto aim Hidden MATI", 3)
-    end)
-    button(pKill, "Pindai skill Hidden (diagnostik)", function()
-        local head, lines = Hanx.HiddenAim.report()
-        notify(head, 4)
-        for i = 1, math.min(#lines, 4) do print("[VD] hidden: " .. lines[i]) end
     end)
 
     section(pKill, "KILLER EXTRAS", "eye")
@@ -7699,19 +7653,17 @@ do
     slider(pFly, "Kehalusan gerak", Hanx.Fly, "Smooth", 0.1, 1, 0.05)
 
     section(pFly, "KONTROL VERTIKAL (PANDANGAN)", "jump")
-    slider(pFly, "Zona netral pandangan (melayang)", Hanx.Fly, "VDead", 0.02, 0.4, 0.01)
-    slider(pFly, "Pandangan untuk kecepatan penuh", Hanx.Fly, "VFull", 0.2, 1, 0.05)
-    mk("TextLabel", { Size = UDim2.new(1, 0, 0, 58), BackgroundTransparency = 1,
+    mk("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
         Text = "  analog kiri : arah horizontal penuh 360 derajat\n  layar ke atas = naik, ke bawah = turun\n  pandangan datar = melayang diam\n  PC : W A S D, Space naik, Ctrl turun",
         TextColor3 = TXT_DIM, Font = Enum.Font.Gotham, TextSize = 12,
         TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Top }, pFly)
 end
 
--- ---------- DUNIA ----------
+-- ---------- VISUAL ----------
 do
-    local pWorld = addTab("DUNIA", "sun")
-    section(pWorld, "EFEK DUNIA", "eye")
+    local pWorld = addTab("VISUAL", "sun")
+    section(pWorld, "EFEK VISUAL", "eye")
     local both = { On = false }
     toggle(pWorld, "Hapus kabut + cerah", both, "On", function(v)
         Hanx.World.setNoFog(v)
@@ -7736,8 +7688,8 @@ end
 -- ---------- SETTINGS ----------
 local pSet = addTab("PENGATURAN", "settings")
 section(pSet, "SAMBUNGAN AI", "wifi")
-mk("TextLabel", { Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1,
-    Text = "  koneksi, kunci dan persona sudah tertanam di klien — tidak ada yang bisa dibuka atau diubah dari menu",
+mk("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+    Text = "  koneksi, kunci dan persona sudah tertanam di klien, tidak ada yang bisa dibuka atau diubah dari menu",
     TextColor3 = TXT_DIM, Font = Enum.Font.Gotham, TextSize = 11,
     TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true }, pSet)
 toggle(pSet, "Tampilkan jawaban bertahap di chat", Config.Provider, "Stream")
@@ -7771,9 +7723,10 @@ mk("TextLabel", { Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1,
 -- ---------- STATUS ----------
 local pStat = addTab("STATUS", "status")
 section(pStat, "STATUS SISTEM", "status")
-local statHost = mk("Frame", { Size = UDim2.new(1, 0, 0, 170), BackgroundColor3 = BG2, BorderSizePixel = 0 }, pStat)
-round(statHost, 8); pad(statHost, 6)
-statLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Text = "",
+local statHost = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = BG2, BorderSizePixel = 0 }, pStat)
+mk("UISizeConstraint", { MinSize = Vector2.new(0, 120) }, statHost)
+round(statHost, 8); pad(statHost, 8)
+statLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Text = "",
     TextColor3 = TXT, Font = Enum.Font.Code, TextSize = 12,
     TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true }, statHost)
 button(pStat, "Jalankan tes mandiri", function() Chat.test() end, false, "check")
@@ -7784,8 +7737,8 @@ button(pStat, "Reset loop AI", function()
 end, false, "refresh")
 button(pStat, "Hentikan karakter", function() Controller.stopAll() end, false, "stop")
 section(pStat, "TENTANG", "brand")
-mk("TextLabel", { Size = UDim2.new(1, 0, 0, 110), BackgroundTransparency = 1,
-    Text = "Chat          percakapan dua arah + riwayat\nAI            asisten in-game, aksi terstruktur\nKontrol       gerak, lompat, ikuti (tervalidasi)\nAnalyzer      pemain / dunia / statistik live\nLogs          aktivitas server real-time\nESP           penanda avatar + objek\nEksekutor     parsing + allowlist + clamping",
+mk("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+    Text = "Chat          percakapan dua arah + riwayat\nAI            asisten in-game, aksi terstruktur\nKontrol       gerak, ikuti (tervalidasi)\nAnalyzer      pemain / dunia / statistik live\nLogs          aktivitas server real-time\nESP           penanda avatar + objek\nEksekutor     parsing + allowlist + clamping",
     TextColor3 = TXT_DIM, Font = Enum.Font.Gotham, TextSize = 12,
     TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true }, pStat)
 section(pStat, "TAUTAN KOMUNITAS", "send")
@@ -7814,11 +7767,6 @@ pcall(function()
     task.spawn(function()
         while G.__VDLoaded do
             task.wait(0.5)
-            if queueLbl then
-                queueLbl.Text = string.format("antrean %d   •   sekarang %s   •   ikuti %s   •   selesai %d",
-                    #Controller.queue, tostring(Controller.current and Controller.current.type or "menganggur"),
-                    tostring(Controller.followName or "-"), Executor.count)
-            end
             if actLogLbl then
                 local lines = {}
                 for i = 1, math.min(8, #Executor.log) do lines[#lines + 1] = Executor.log[i] end
@@ -7835,7 +7783,7 @@ pcall(function()
                         Parry.armed and "AKTIF" or "mati",
                         Parry.killer and (Parry.killer.player and Parry.killer.player.Name or Parry.killer.char.Name) or "-",
                         Parry.killDist and string.format("%.0f", Parry.killDist) or "-",
-                        (Parry.armed and tostring(Parry.lastReason) or "nonaktif — pemindai berhenti")
+                        (Parry.armed and tostring(Parry.lastReason) or "nonaktif, pemindai berhenti")
                             .. (Parry.AntiCooldown and "   [anti cooldown]" or ""))
                     daggerLbl.Text = string.format("  dagger: %s%s   |   tebasan terdeteksi %d",
                         tool and tool.Name or "tidak ditemukan",
