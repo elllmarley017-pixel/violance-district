@@ -6995,7 +6995,7 @@ do
         FLY.Enabled = v
         if v then
             -- kalau karakter belum siap, loop Heartbeat yang memasang nanti
-            if not attach() then notify("fly aktif, menunggu karakter siap", 2) end
+            if not attach() then notify("FLY ACTIVE", 2) end
         else
             release()
         end
@@ -7302,7 +7302,6 @@ end
 
 local statusRow = mk("Frame", { Size = UDim2.new(1, 0, 0, 22), BackgroundTransparency = 1 }, pChat)
 local aiStatusLbl = mk("TextLabel", { Size = UDim2.new(1, -82, 1, 0), BackgroundTransparency = 1,
-    Text = "  siap", TextColor3 = TXT_DIM, Font = Enum.Font.Gotham, TextSize = 12,
     TextXAlignment = Enum.TextXAlignment.Left }, statusRow)
 local clearBtn = mk("TextButton", { Size = UDim2.new(0, 74, 0, 22), Position = UDim2.new(1, -74, 0.5, 0),
     AnchorPoint = Vector2.new(0, 0.5), BackgroundColor3 = BG3, Text = "", BorderSizePixel = 0, AutoButtonColor = false }, statusRow)
@@ -7311,7 +7310,7 @@ stroke(clearBtn, LINE_SOFT, 1)
 local clearRow = contentGroup(clearBtn)
 Icon.new(clearRow, "trash", { Name = "Icon", Size = Icon.SIZE.chip, Color = TXT, LayoutOrder = 1 })
 mk("TextLabel", { Name = "Label", Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X,
-    BackgroundTransparency = 1, Text = "HAPUS", TextColor3 = TXT, Font = Enum.Font.GothamBold,
+    BackgroundTransparency = 1, Text = "WIPE", TextColor3 = TXT, Font = Enum.Font.GothamBold,
     TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 2 }, clearRow)
 pressable(clearBtn, { base = BG3, hot = BG4 })
 clearBtn.MouseButton1Click:Connect(function() Chat.clear() end)
@@ -7332,7 +7331,7 @@ if registerScroller then registerScroller(logFrame) end
 local inputRow = mk("Frame", { Size = UDim2.new(1, 0, 0, 40), Position = UDim2.new(0, 0, 1, 0),
     AnchorPoint = Vector2.new(0, 1), BackgroundTransparency = 1 }, pChat)
 local inputBox = mk("TextBox", { Size = UDim2.new(1, -82, 1, 0), BackgroundColor3 = BG2,
-    Text = "", PlaceholderText = "tanya AI apa saja...", PlaceholderColor3 = TXT_DIM,
+    Text = "", PlaceholderText = "Ask Anything...", PlaceholderColor3 = TXT_DIM,
     TextColor3 = TXT, Font = Enum.Font.Gotham, TextSize = 13,
     TextXAlignment = Enum.TextXAlignment.Left, BorderSizePixel = 0, ClearTextOnFocus = false }, inputRow)
 round(inputBox, 9)
@@ -7355,18 +7354,16 @@ pressable(sendBtn, { base = ACCENT_DARK, hot = Color3.fromRGB(152, 28, 34) })
 local sendRow = contentGroup(sendBtn)
 Icon.new(sendRow, "send", { Name = "Icon", Size = Icon.SIZE.chip, Color = TXT, LayoutOrder = 1 })
 mk("TextLabel", { Name = "Label", Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X,
-    BackgroundTransparency = 1, Text = "KIRIM", TextColor3 = TXT, Font = Enum.Font.GothamBold,
+    BackgroundTransparency = 1, Text = "SEND", TextColor3 = TXT, Font = Enum.Font.GothamBold,
     TextSize = 13, TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 2 }, sendRow)
 
 -- ---------- CONTROLLER ----------
-local pCtl = addTab("KONTROL", "control")
-section(pCtl, "KENDALI KARAKTER", "control")
-toggle(pCtl, "AI boleh mengendalikan karakter", Config.Controller, "Enabled")
-toggle(pCtl, "Eksekusi otomatis aksi AI",  Config.Executor,   "Enabled")
-slider(pCtl, "Kecepatan lari", Config.Controller, "RunSpeed", 8, 120, 1)
-slider(pCtl, "Jarak berhenti saat mengikuti", Config.Controller, "FollowStop", 2, 20, 1)
-button(pCtl, "Hentikan semua", function() Controller.stopAll() end, false, "stop")
-button(pCtl, "Ikuti pemain terdekat", function()
+local pCtl = addTab("CONTROL", "control")
+section(pCtl, "CHARACTER CONTROL", "control")
+toggle(pCtl, "AI can control the character", Config.Controller, "Enabled")
+toggle(pCtl, "AI automated execution",  Config.Executor,   "Enabled")
+button(pCtl, "Stop it", function() Controller.stopAll() end, false, "stop")
+button(pCtl, "Follow nearby players", function()
     local me = charOf(LP); local root = me and me:FindFirstChild("HumanoidRootPart")
     local best, bd
     if root then
@@ -7380,12 +7377,12 @@ button(pCtl, "Ikuti pemain terdekat", function()
             end
         end
     end
-    if best then Executor.execute({ { type = "follow", name = best.Name } }); notify("mengikuti " .. best.Name, 3)
-    else notify("tidak ada pemain lain", 3) end
+    if best then Executor.execute({ { type = "follow", name = best.Name } }); notify("follow " .. best.Name, 3)
+    else notify("no other players", 3) end
 end, false, "user")
-button(pCtl, "Berhenti mengikuti", function() Executor.execute({ { type = "unfollow" } }) end, false, "stop")
+button(pCtl, "Unfollow", function() Executor.execute({ { type = "unfollow" } }) end, false, "stop")
 
-section(pCtl, "LOG AKSI", "eye")
+section(pCtl, "ACTION LOGS", "eye")
 local actLogHost = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = BG2, BorderSizePixel = 0 }, pCtl)
 mk("UISizeConstraint", { MinSize = Vector2.new(0, 96) }, actLogHost)
 round(actLogHost, 8); pad(actLogHost, 8)
@@ -7397,16 +7394,16 @@ actLogLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum
 -- ---------- ANALYZER ----------
 local pAna = addTab("ANALYZER", "analyzer")
 section(pAna, "ANALISIS SERVER", "analyzer")
-toggle(pAna, "Sertakan konteks di chat", Config.Chat, "IncludeContext")
-toggle(pAna, "Segarkan readout otomatis", Live, "AutoAnalyze")
-button(pAna, "Analisis sekarang", function()
+toggle(pAna, "Include context in the chat", Config.Chat, "IncludeContext")
+toggle(pAna, "Refresh automatic readout", Live, "AutoAnalyze")
+button(pAna, "Current analysis", function()
     Analyzer.snapshot()
-    notify("snapshot diperbarui", 3)
+    notify("snapshot updated", 3)
 end, false, "refresh")
-button(pAna, "Kirim snapshot ke AI", function()
-    Chat.send("Berikut konteks server terbaru. Ringkas situasinya dan sarankan aksi terbaik berikutnya.")
+button(pAna, "Snapshot to AI", function()
+    Chat.send("Here's the latest server context. Summarize the situation and suggest the next best action..")
 end, false, "send")
-section(pAna, "READOUT LANGSUNG", "eye")
+section(pAna, "LIVE READOUT", "eye")
 local anaHost = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = BG2, BorderSizePixel = 0 }, pAna)
 mk("UISizeConstraint", { MinSize = Vector2.new(0, 120) }, anaHost)
 round(anaHost, 8); pad(anaHost, 8)
@@ -7415,13 +7412,13 @@ anaLogLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum
     TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true }, anaHost)
 
 -- LOGS: aktivitas server real-time, sumbernya event + atribut + tag game
-section(pAna, "LOGS AKTIVITAS", "status")
+section(pAna, "LOGS", "status")
 local logsHead = mk("Frame", { Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1 }, pAna)
 logsCountLbl = mk("TextLabel", { Size = UDim2.new(1, -96, 1, 0), BackgroundTransparency = 1,
     Text = "0 entri", TextColor3 = TXT_DIM, Font = Enum.Font.Gotham, TextSize = 12,
     TextXAlignment = Enum.TextXAlignment.Left }, logsHead)
 local clearLogsBtn = mk("TextButton", { Size = UDim2.new(0, 92, 1, 0), Position = UDim2.new(1, -92, 0, 0),
-    BackgroundColor3 = BG3, Text = "HAPUS LOGS", TextColor3 = TXT, Font = Enum.Font.GothamBold,
+    BackgroundColor3 = BG3, Text = "DELETE", TextColor3 = TXT, Font = Enum.Font.GothamBold,
     TextSize = 11, BorderSizePixel = 0, AutoButtonColor = false }, logsHead)
 round(clearLogsBtn, 6)
 clearLogsBtn.MouseButton1Click:Connect(function()
@@ -7438,37 +7435,37 @@ logsLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.A
 -- ---------- ESP ----------
 local pEsp = addTab("ESP", "esp")
 local espButtons = {}
-section(pEsp, "ESP PEMAIN", "user")
-espButtons[#espButtons + 1] = toggle(pEsp, "ESP semua survivor", Config.ESP, "Survivor", function(v)
-    ESP.refresh(); notify(v and "ESP survivor aktif" or "ESP survivor mati", 2)
+section(pEsp, "ESP Player", "user")
+espButtons[#espButtons + 1] = toggle(pEsp, "ESP Survivor", Config.ESP, "Survivor", function(v)
+    ESP.refresh(); notify(v and "ESP SURVIVOR AKTIF" or "ESP SURVIVOR MATI", 2)
 end)
-espButtons[#espButtons + 1] = toggle(pEsp, "ESP killer", Config.ESP, "Killer", function(v)
-    ESP.refresh(); notify(v and "ESP killer aktif" or "ESP killer mati", 2)
+espButtons[#espButtons + 1] = toggle(pEsp, "ESP KILLER", Config.ESP, "Killer", function(v)
+    ESP.refresh(); notify(v and "ESP KILLER AKTIF" or "ESP KILLER MATI", 2)
 end)
-section(pEsp, "ESP OBJEK", "cube")
-espButtons[#espButtons + 1] = toggle(pEsp, "ESP generator", Config.ESP, "Generator", function(v)
-    ESP.refresh(); notify(v and "ESP generator aktif" or "ESP generator mati", 2)
+section(pEsp, "ESP OBJECT", "cube")
+espButtons[#espButtons + 1] = toggle(pEsp, "ESP GENERATOR", Config.ESP, "Generator", function(v)
+    ESP.refresh(); notify(v and "ESP GENERATOR AKTIF" or "ESP GENERATOR MATI", 2)
 end)
-espButtons[#espButtons + 1] = toggle(pEsp, "ESP pallet", Config.ESP, "Pallet", function(v)
-    ESP.refresh(); notify(v and "ESP pallet aktif" or "ESP pallet mati", 2)
+espButtons[#espButtons + 1] = toggle(pEsp, "ESP PALLET", Config.ESP, "Pallet", function(v)
+    ESP.refresh(); notify(v and "ESP PALLET AKTIF" or "ESP PALLET MATI", 2)
 end)
-espButtons[#espButtons + 1] = toggle(pEsp, "ESP hook", Config.ESP, "Hook", function(v)
-    ESP.refresh(); notify(v and "ESP hook aktif" or "ESP hook mati", 2)
+espButtons[#espButtons + 1] = toggle(pEsp, "ESP HOOK", Config.ESP, "Hook", function(v)
+    ESP.refresh(); notify(v and "ESP HOOK AKTIF" or "ESP HOOK MATI", 2)
 end)
-espButtons[#espButtons + 1] = toggle(pEsp, "ESP gate", Config.ESP, "Gate", function(v)
-    ESP.refresh(); notify(v and "ESP gate aktif" or "ESP gate mati", 2)
+espButtons[#espButtons + 1] = toggle(pEsp, "ESP GATE", Config.ESP, "Gate", function(v)
+    ESP.refresh(); notify(v and "ESP GATE AKTIF" or "ESP GATE MATI", 2)
 end)
 section(pEsp, "STATUS ESP", "status")
 espStatusLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
-    Text = "  semua ESP mati", TextColor3 = TXT_DIM, Font = Enum.Font.Gotham, TextSize = 12,
+    Text = "  ESP TURNED OFF", TextColor3 = TXT_DIM, Font = Enum.Font.Gotham, TextSize = 12,
     TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true }, pEsp)
-button(pEsp, "Matikan semua ESP", function()
+button(pEsp, "TURNED OFF ESP", function()
     for _, k in ipairs({ "Survivor", "Killer", "Generator", "Pallet", "Hook", "Gate" }) do
         Config.ESP[k] = false
     end
     for _, b in pairs(espButtons) do setToggleButton(b, false) end
     ESP.stop()
-    notify("semua ESP dimatikan", 3)
+    notify("ESP TURNED OFF", 3)
 end, false, "power")
 
 -- ---------- PARRY ----------
@@ -7476,25 +7473,25 @@ local pPar = addTab("PARRY", "parry")
 section(pPar, "AUTO PARRY", "parry")
 toggle(pPar, "Auto parry  (utama)", Parry, "Enabled", function(v)
     Parry.SetEnabled(v)
-    notify(v and "auto parry AKTIF" or "auto parry MATI", 3)
+    notify(v and "AUTO PARRY ON" or "AUTO PARRY OFF", 3)
 end)
 local parryStatusLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
     Text = "  mati", TextColor3 = TXT_DIM, Font = Enum.Font.Gotham, TextSize = 12,
     TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true }, pPar)
 
 local daggerLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
-    Text = "  dagger: memindai...", TextColor3 = TXT_DIM, Font = Enum.Font.Gotham, TextSize = 12,
+    Text = "  dagger: scan...", TextColor3 = TXT_DIM, Font = Enum.Font.Gotham, TextSize = 12,
     TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true }, pPar)
 
-slider(pPar, "Jarak pemicu (stud)", Parry, "Range", 5, 35, 1)
-slider(pPar, "Sensitivitas arah (0-10)", Parry, "FaceSensitivity", 0, 10, 1)
-toggle(pPar, "Mode agresif (abaikan arah hadap)", Parry, "AggressiveMode", function(v)
+slider(pPar, "Distance", Parry, "Range", 5, 35, 1)
+slider(pPar, "Sensitivity", Parry, "FaceSensitivity", 0, 10, 1)
+toggle(pPar, "Aggressive mode", Parry, "AggressiveMode", function(v)
     Parry.SetAggressiveMode(v)
-    notify(v and "mode agresif AKTIF" or "mode agresif MATI", 3)
+    notify(v and "MODE AGRESIF AKTIF" or "MODE AGRESIF MATI", 3)
 end)
-toggle(pPar, "Lingkaran jarak (ESP)", Parry, "CircleVisible", function(v)
+toggle(pPar, "Distance Circle(ESP)", Parry, "CircleVisible", function(v)
     Parry.SetRangeESP(v)
-    notify(v and "lingkaran jarak tampil" or "lingkaran jarak disembunyikan", 3)
+    notify(v and "CIRCLE DISTANCE ON" or "DISTANCE CIRCLE OFF", 3)
 end)
 section(pPar, "LOG PARRY", "eye")
 local parryLogHost = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = BG2, BorderSizePixel = 0 }, pPar)
@@ -7513,29 +7510,29 @@ do
         notify(v and "auto skill check AKTIF" or "auto skill check MATI", 2)
     end)
     cycle(pSurv, "Mode skill check", SC, "Mode", { "Legit", "Perfect", "Instant" })
-    slider(pSurv, "Kecepatan jarum (0.1-3)", SC, "Speed", 0.1, 3, 0.1)
-    toggle(pSurv, "Sembunyikan UI skill check", SC, "HideUI")
+    slider(pSurv, "Kecepatan skill check", SC, "Speed", 0.1, 3, 0.1)
+    toggle(pSurv, "Hide UI skill check", SC, "HideUI")
 
     section(pSurv, "ANTI COOLDOWN PARRY", "parry")
-    toggle(pSurv, "Anti cooldown parry (parry tanpa jeda)", Parry, "AntiCooldown", function(v)
+    toggle(pSurv, "Anti cd parry (visual)", Parry, "AntiCooldown", function(v)
         Parry.SetAntiCooldown(v)
-        notify(v and "anti cooldown parry AKTIF" or "anti cooldown parry MATI", 3)
+        notify(v and "ANTI CD PARRY AKTIF" or "ANTI CD PARRY MATI", 3)
     end)
 
     section(pSurv, "VAULT & PALLET", "cube")
-    toggle(pSurv, "Vault speed (vault cepat, tanpa ubah speed)", Hanx.FastVault, "Enabled", function(v)
+    toggle(pSurv, "Vault speed", Hanx.FastVault, "Enabled", function(v)
         Hanx.FastVault.setEnabled(v)
-        notify(v and "vault speed AKTIF" or "vault speed MATI", 2)
+        notify(v and "VAULT SPEED ON" or "VAULT SPEED OFF", 2)
     end)
-    toggle(pSurv, "Auto pallet (jatuhkan saat killer mendekat)", Hanx.AutoPallet, "Enabled", function(v)
-        notify(v and "auto pallet AKTIF" or "auto pallet MATI", 2)
+    toggle(pSurv, "AUTO PALLET", Hanx.AutoPallet, "Enabled", function(v)
+        notify(v and "AUTO PALLET ON" or "AUTO PALLET MATI", 2)
     end)
-    slider(pSurv, "Radius pallet (stud)", Hanx.AutoPallet, "Radius", 5, 30, 1)
-    slider(pSurv, "Jeda antar pallet (detik)", Hanx.AutoPallet, "Cooldown", 0.5, 5, 0.5)
+    slider(pSurv, "Radius pallet", Hanx.AutoPallet, "Radius", 5, 30, 1)
+    slider(pSurv, "Jeda antar pallet", Hanx.AutoPallet, "Cooldown", 0.5, 5, 0.5)
     button(pSurv, "Pindai remote vault", function()
         Hanx.VaultScan.report()
     end, false, "refresh")
-    toggle(pSurv, "Log lalu lintas vault (live)", Hanx.VaultScan, "Watching", function(v)
+    toggle(pSurv, "Log vault (live)", Hanx.VaultScan, "Watching", function(v)
         Hanx.VaultScan.watch(v)
         notify(v and "log vault AKTIF - lakukan vault sekarang" or "log vault MATI", 3)
     end)
@@ -7549,23 +7546,22 @@ do
         Hanx.TOF.setEnabled(v)
         notify(v and "aim TOF AKTIF" or "aim TOF MATI", 2)
     end)
-    toggle(pSurv, "Prediksi gerakan target", Hanx.TOF, "PredictMove")
-    toggle(pSurv, "Sembunyikan lingkaran FOV", Hanx.TOF, "HideFOV")
-    toggle(pSurv, "Tampilkan laser aim", Hanx.TOF, "ShowLaser")
+    toggle(pSurv, "Hide FOV circle", Hanx.TOF, "HideFOV")
+    toggle(pSurv, "Show laser aim", Hanx.TOF, "ShowLaser")
     slider(pSurv, "Besar FOV (derajat)", Hanx.TOF, "FOV", 10, 360, 5)
 
     section(pSurv, "SILENT AIM PISTOL", "target")
     local PSA = Hanx.PistolAim
-    toggle(pSurv, "Silent aim pistol (peluru ke killer)", PSA, "Enabled", function(v)
+    toggle(pSurv, "Silent aim pistol", PSA, "Enabled", function(v)
         Hanx.PistolAim.setEnabled(v)
-        notify(v and "silent aim pistol AKTIF" or "silent aim pistol MATI", 2)
+        notify(v and "SILENT AIM PISTOL AKTIF" or "SILENT AIM PISTOL MATI", 2)
     end)
-    button(pSurv, "Pindai remote tembakan", function()
+    button(pSurv, "PINDAI REMOTE TEMBAKAN", function()
         local names = Hanx.PistolAim.scanRemotes()
         if #names == 0 then
             notify("tidak ada remote tembakan terdeteksi - coba saat pistol dipakai", 4)
         else
-            notify("remote kandidat: " .. table.concat(names, ", "):sub(1, 140), 6)
+            notify("remote: " .. table.concat(names, ", "):sub(1, 140), 6)
         end
     end, false, "eye")
 end
@@ -7592,12 +7588,12 @@ do
     toggle(pKill, "Auto stalk (khusus killer)", KX, "AutoStalk", function(v)
         notify(v and "auto stalk AKTIF" or "auto stalk MATI", 2)
     end)
-    slider(pKill, "Jarak stalk (stud)", KX, "StalkRange", 50, 400, 10)
-    toggle(pKill, "Counter auto parry (khusus killer)", KX, "CounterParry", function(v)
+    slider(pKill, "Jarak stalk", KX, "StalkRange", 50, 400, 10)
+    toggle(pKill, "Counter auto parry", KX, "CounterParry", function(v)
         notify(v and "counter parry AKTIF" or "counter parry MATI", 2)
     end)
-    slider(pKill, "Jarak counter parry (stud)", KX, "ParryDistance", 5, 30, 1)
-    toggle(pKill, "No slowdown (khusus killer)", KX, "NoSlowdown", function(v)
+    slider(pKill, "Jarak counter parry", KX, "ParryDistance", 5, 30, 1)
+    toggle(pKill, "No slowdown", KX, "NoSlowdown", function(v)
         notify(v and "no slowdown AKTIF" or "no slowdown MATI", 2)
     end)
 end
@@ -7606,53 +7602,89 @@ end
 do
     local pTp = addTab("TELEPORT", "portal")
     section(pTp, "TELEPORT MAP", "control")
-    button(pTp, "Segarkan cache map", function()
+    button(pTp, "Refresh map cache", function()
         Hanx.Teleport.scan(true)
         local T = Hanx.Teleport
         notify(string.format("map: %d gen  %d hook  %d gate  %d pallet  %d window",
             #T.Generators, #T.Hooks, #T.Gates, #T.Pallets, #T.Windows), 4)
     end, false, "refresh")
-    button(pTp, "Teleport ke generator (berputar)", function() Hanx.Teleport.cycle("Generators") end, false, "status")
-    button(pTp, "Teleport ke hook (berputar)", function() Hanx.Teleport.cycle("Hooks") end, false, "alert")
-    button(pTp, "Teleport ke gate (berputar)", function() Hanx.Teleport.cycle("Gates") end, false, "arrow")
-    button(pTp, "Teleport ke pallet (berputar)", function() Hanx.Teleport.cycle("Pallets") end, false, "cube")
-    button(pTp, "Teleport ke window (berputar)", function() Hanx.Teleport.cycle("Windows") end, false, "jump")
+    button(pTp, "GENERATOR", function() Hanx.Teleport.cycle("Generators") end, false, "status")
+    button(pTp, "HOOK", function() Hanx.Teleport.cycle("Hooks") end, false, "alert")
+    button(pTp, "GATE", function() Hanx.Teleport.cycle("Gates") end, false, "arrow")
+    button(pTp, "PALLET", function() Hanx.Teleport.cycle("Pallets") end, false, "cube")
+    button(pTp, "WINDOW", function() Hanx.Teleport.cycle("Windows") end, false, "jump")
 
-    section(pTp, "TELEPORT PEMAIN", "user")
-    local pickLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1,
-        Text = "  target: -", TextColor3 = TXT_DIM, Font = Enum.Font.Gotham, TextSize = 12,
-        TextXAlignment = Enum.TextXAlignment.Left }, pTp)
-    button(pTp, "Pilih pemain berikutnya", function()
-        local name = Hanx.Teleport.cyclePlayer()
-        pickLbl.Text = "  target: " .. (name or "-")
-        if not name then notify("tidak ada pemain lain", 2) end
-    end, false, "user")
-    button(pTp, "Segarkan daftar pemain", function()
-        local names = Hanx.Teleport.playerNames()
-        notify(#names .. " pemain ditemukan", 2)
-    end, false, "refresh")
-    button(pTp, "Teleport ke pemain terpilih", function()
-        if Hanx.Teleport.toPlayer() then
-            notify("teleport ke " .. tostring(Hanx.Teleport.playerName), 2)
-        else
-            notify("pilih pemain dulu", 2)
-        end
-    end, true, "portal")
+    
+section(pTp, "PLAYER", "user")
+
+local pickLbl = mk("TextLabel", {
+    Size = UDim2.new(1, 0, 0, 24),
+    BackgroundTransparency = 1,
+    Text = "  target: -",
+    TextColor3 = TXT_DIM,
+    Font = Enum.Font.Gotham,
+    TextSize = 12,
+    TextXAlignment = Enum.TextXAlignment.Left
+}, pTp)
+
+local function refreshPlayers()
+    local success, names = pcall(function()
+        return Hanx.Teleport.playerNames()
+    end)
+
+    if not success or type(names) ~= "table" then
+        notify("Failed to refresh player list", 2)
+        return false
+    end
+
+        notify(#names .. " player found", 2)
+    return true
 end
+
+button(pTp, "Select the next player", function()
+    local success, name = pcall(function()
+        return Hanx.Teleport.cyclePlayer()
+    end)
+
+    if not success or not name then
+        pickLbl.Text = "  target: -"
+        notify("No other players found", 2)
+        return
+    end
+
+    pickLbl.Text = "  target: " .. tostring(name)
+end, false, "user")
+
+button(pTp, "Refresh player list", function()
+    refreshPlayers()
+end, false, "refresh")
+
+button(pTp, "Teleport to selected player", function()
+    local success, result = pcall(function()
+        return Hanx.Teleport.toPlayer()
+    end)
+
+    if success and result then
+        notify("Teleport to " .. tostring(Hanx.Teleport.playerName), 2)
+    else
+        notify("Select a player first", 2)
+    end
+end, true, "portal")
+
 
 -- ---------- FLY ----------
 do
     local pFly = addTab("FLY", "fly")
-    section(pFly, "FLY (ANALOG ANDROID)", "fly")
-    toggle(pFly, "Fly (analog, tanpa ubah speed)", Hanx.Fly, "Enabled", function(v)
+    section(pFly, "FLY", "fly")
+    toggle(pFly, "Fly", Hanx.Fly, "Enabled", function(v)
         Hanx.Fly.setEnabled(v)
         notify(v and "fly AKTIF - arahkan dengan analog" or "fly MATI", 3)
     end)
-    slider(pFly, "Kecepatan terbang", Hanx.Fly, "Speed", 10, 300, 5)
-    slider(pFly, "Pengali sprint (Shift)", Hanx.Fly, "SprintMult", 1, 5, 0.1)
-    slider(pFly, "Kehalusan gerak", Hanx.Fly, "Smooth", 0.1, 1, 0.05)
+    slider(pFly, "Flight speed", Hanx.Fly, "Speed", 10, 300, 5)
+    slider(pFly, "Sprint multiplier", Hanx.Fly, "SprintMult", 1, 5, 0.1)
+    slider(pFly, "Smoothness of movement", Hanx.Fly, "Smooth", 0.1, 1, 0.05)
 
-    section(pFly, "KONTROL VERTIKAL (PANDANGAN)", "jump")
+    section(pFly, "VERTICAL CONTROL", "jump")
     mk("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
         Text = "  analog kiri : arah horizontal penuh 360 derajat\n  layar ke atas = naik, ke bawah = turun\n  pandangan datar = melayang diam\n  PC : W A S D, Space naik, Ctrl turun",
         TextColor3 = TXT_DIM, Font = Enum.Font.Gotham, TextSize = 12,
@@ -7669,46 +7701,46 @@ do
         Hanx.World.setNoFog(v)
         Hanx.World.setFullBright(v)
     end)
-    toggle(pWorld, "Hapus kabut saja", Hanx.World, "NoFog", function(v) Hanx.World.setNoFog(v) end)
-    toggle(pWorld, "Full bright saja", Hanx.World, "FullBright", function(v) Hanx.World.setFullBright(v) end)
-    slider(pWorld, "Waktu hari (jam)", Hanx.World, "TimeOfDay", 0, 24, 1, function(v) Hanx.World.setTime(v) end)
-    toggle(pWorld, "Tanpa bayangan", Hanx.World, "NoShadow", function(v) Hanx.World.setNoShadow(v) end)
+    toggle(pWorld, "Clear the fog", Hanx.World, "NoFog", function(v) Hanx.World.setNoFog(v) end)
+    toggle(pWorld, "Full bright", Hanx.World, "FullBright", function(v) Hanx.World.setFullBright(v) end)
+    slider(pWorld, "Time", Hanx.World, "TimeOfDay", 0, 24, 1, function(v) Hanx.World.setTime(v) end)
+    toggle(pWorld, "Without shadow", Hanx.World, "NoShadow", function(v) Hanx.World.setNoShadow(v) end)
 
     section(pWorld, "PERFORMA", "status")
-    toggle(pWorld, "Anti lag (grafis rendah)", Hanx.World, "AntiLag", function(v)
+    toggle(pWorld, "Anti Lag", Hanx.World, "AntiLag", function(v)
         Hanx.World.setAntiLag(v)
-        notify(v and "anti lag AKTIF" or "anti lag MATI", 2)
+        notify(v and "ANTI LAG AKTIF" or "ANTI LAG MATI", 2)
     end)
-    toggle(pWorld, "Mode performa (hapus tekstur & efek)", Hanx.World, "PerfMode", function(v)
+    toggle(pWorld, "Mode Performa", Hanx.World, "PerfMode", function(v)
         Hanx.World.setPerfMode(v)
-        notify(v and "mode performa AKTIF" or "mode performa MATI", 2)
+        notify(v and "MODE PERFORMA AKTIF" or "MODE PERFORMA MATI", 2)
     end)
 end
 
 -- ---------- SETTINGS ----------
-local pSet = addTab("PENGATURAN", "settings")
-section(pSet, "SAMBUNGAN AI", "wifi")
+local pSet = addTab("SETTINGS", "settings")
+section(pSet, "AI CONNECTION", "wifi")
 mk("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
-    Text = "  koneksi, kunci dan persona sudah tertanam di klien, tidak ada yang bisa dibuka atau diubah dari menu",
+    Text = "  Ai is already running embedded in the script",
     TextColor3 = TXT_DIM, Font = Enum.Font.Gotham, TextSize = 11,
     TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true }, pSet)
-toggle(pSet, "Tampilkan jawaban bertahap di chat", Config.Provider, "Stream")
+toggle(pSet, "Show step-by-step answers in chat", Config.Provider, "Stream")
 slider(pSet, "Temperature", Config.Provider, "Temperature", 0, 1.5, 0.05)
 slider(pSet, "Max token", Config.Provider, "MaxTokens", 128, 4096, 64)
-button(pSet, "Tes koneksi", function() Chat.test() end, false, "wifi")
+button(pSet, "Connection test", function() Chat.test() end, false, "wifi")
 
-section(pSet, "EKSEKUTOR", "power")
-toggle(pSet, "Eksekusi otomatis aksi AI", Config.Executor, "Enabled")
-slider(pSet, "Maks aksi per jawaban", Config.Executor, "MaxActions", 1, 12, 1)
-button(pSet, "Reset percakapan", function()
+section(pSet, "EXECUTOR", "power")
+toggle(pSet, "Automated execution of AI actions", Config.Executor, "Enabled")
+slider(pSet, "Max actions per answer", Config.Executor, "MaxActions", 1, 12, 1)
+button(pSet, "Reset conversation", function()
     Chat.clear()
-    notify("riwayat dihapus", 3)
+    notify("history deleted", 3)
 end, false, "trash")
 
 section(pSet, "UTILITAS", "settings")
 toggle(pSet, "Anti AFK", Hanx.Util, "AntiAFK", function(v) Hanx.Util.setAntiAFK(v) end)
-toggle(pSet, "Fast teleport (tanpa tween)", Hanx.Util, "FastTP", function(v) Hanx.Util.setFastTP(v) end)
-toggle(pSet, "Sembunyikan HUD game (list pemain & darah)", Hanx.Util, "HideCoreGui", function(v)
+toggle(pSet, "Fast teleport", Hanx.Util, "FastTP", function(v) Hanx.Util.setFastTP(v) end)
+toggle(pSet, "Hide game HUD", Hanx.Util, "HideCoreGui", function(v)
     Hanx.Util.setHideCoreGui(v)
 end)
 slider(pSet, "Transparansi panel (%)", Hanx.Util, "UITransparency", 0, 100, 5, function(v)
@@ -7729,7 +7761,7 @@ round(statHost, 8); pad(statHost, 8)
 statLbl = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Text = "",
     TextColor3 = TXT, Font = Enum.Font.Code, TextSize = 12,
     TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true }, statHost)
-button(pStat, "Jalankan tes mandiri", function() Chat.test() end, false, "check")
+button(pStat, "Run a self-test", function() Chat.test() end, false, "check")
 button(pStat, "Reset loop AI", function()
     Chat.busy = false
     Chat.setStatus("siap")
@@ -7741,20 +7773,20 @@ mk("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSi
     Text = "Chat          percakapan dua arah + riwayat\nAI            asisten in-game, aksi terstruktur\nKontrol       gerak, ikuti (tervalidasi)\nAnalyzer      pemain / dunia / statistik live\nLogs          aktivitas server real-time\nESP           penanda avatar + objek\nEksekutor     parsing + allowlist + clamping",
     TextColor3 = TXT_DIM, Font = Enum.Font.Gotham, TextSize = 12,
     TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true }, pStat)
-section(pStat, "TAUTAN KOMUNITAS", "send")
-button(pStat, "Salin link Discord", function()
+section(pStat, "COMMUNITY LINK", "send")
+button(pStat, "Copy link Discord", function()
     Hanx.Util.copyLink("Discord", "https://discord.gg/Gz5pRBTUx")
-end, false, "chat")
-button(pStat, "Salin link TikTok", function()
-    Hanx.Util.copyLink("TikTok", "https://www.tiktok.com/@whoohnbro_")
+end, false, "chat")Copy
+button(pStat, "Copy link TikTok", function()
+    Hanx.Util.copyLink("TikTok", "https://www.tiktok.com/@despisexxc")
 end, false, "send")
-button(pStat, "Salin channel WhatsApp", function()
-    Hanx.Util.copyLink("WhatsApp", "https://whatsapp.com/channel/0029Vb94hQl3LdQTdlkiCf0P")
+button(pStat, "Copy link channel Telegram", function()
+    Hanx.Util.copyLink("WhatsApp", "https://t.me/trepzxc")
 end, false, "wifi")
-button(pStat, "Salin link donasi Saweria", function()
-    Hanx.Util.copyLink("Saweria", "https://saweria.co/HANXHUB")
+button(pStat, "Copy link Github", function()
+    Hanx.Util.copyLink("Saweria", "https://github.com/elllmarley017-pixel")
 end, false, "plus")
-button(pStat, "Bongkar hann cheats", function() pcall(G.__VDUnload) end, true, "power")
+button(pStat, "Uncover Hann Cheats", function() pcall(G.__VDUnload) end, true, "power")
 
 -- wire the chat UI to the module
 Chat.attach(logFrame, inputBox, aiStatusLbl, sendBtn)
@@ -7783,10 +7815,10 @@ pcall(function()
                         Parry.armed and "AKTIF" or "mati",
                         Parry.killer and (Parry.killer.player and Parry.killer.player.Name or Parry.killer.char.Name) or "-",
                         Parry.killDist and string.format("%.0f", Parry.killDist) or "-",
-                        (Parry.armed and tostring(Parry.lastReason) or "nonaktif, pemindai berhenti")
+                        (Parry.armed and tostring(Parry.lastReason) or "nonaktif, scanning berhenti")
                             .. (Parry.AntiCooldown and "   [anti cooldown]" or ""))
                     daggerLbl.Text = string.format("  dagger: %s%s   |   tebasan terdeteksi %d",
-                        tool and tool.Name or "tidak ditemukan",
+                        tool and tool.Name or "not found",
                         tool and (worn and " (di tangan)" or " (di tas)") or "",
                         Parry.swingCount or 0)
                 end
@@ -7822,12 +7854,12 @@ pcall(function()
             local ps = pages["STATUS"]
             if statLbl and ps and ps.Visible then
                 statLbl.Text = string.format(
-                    "AI        : %s  (%s)  riwayat=%d\n" ..
-                    "Kontrol   : aktif=%s  antrean=%d  ikuti=%s\n" ..
-                    "Analyzer  : %d pemain  ping=%dms\n" ..
-                    "Eksekutor : aktif=%s  aksi=%d\n" ..
-                    "ESP       : %s  (%d penanda)",
-                    AIProvider.lastStatus, AIProvider.ok and "terjangkau" or "menganggur", #Chat.history,
+                    "AI        : %s  (%s)  history=%d\n" ..
+                    "Control   : active=%s  queue=%d  follow=%s\n" ..
+                    "Analyzer  : %d player  ping=%dms\n" ..
+                    "Executor : active=%s  action=%d\n" ..
+                    "ESP       : %s  (%d)",
+                    AIProvider.lastStatus, AIProvider.ok and "affordable" or "unemployed", #Chat.history,
                     tostring(Config.Controller.Enabled), #Controller.queue, tostring(Controller.followName or "-"),
                     (Analyzer.last and Analyzer.last.playerCount or 0), readPing(),
                     tostring(Config.Executor.Enabled), Executor.count,
@@ -7848,7 +7880,7 @@ if logsLbl then
                 if logsCountLbl then
                     local newest = ActivityLog.entries[1]
                     logsCountLbl.Text = string.format("%d entri%s", #ActivityLog.entries,
-                        newest and ("  •  terbaru " .. newest.t) or "")
+                        newest and ("  •  latest " .. newest.t) or "")
                 end
             end
         end
@@ -7858,9 +7890,9 @@ end
 pcall(function()
     task.spawn(function()
         while G.__VDLoaded do
-            statusLbl.Text = string.format("%s | pesan %d | antrean %d | %s",
+            statusLbl.Text = string.format("%s | message %d | queue %d | %s",
                 AIProvider.lastStatus, #Chat.history, #Controller.queue,
-                Controller.current and ("mengerjakan " .. Controller.current.type) or "siap")
+                Controller.current and ("do " .. Controller.current.type) or "Ready")
             task.wait(1)
         end
     end)
@@ -7887,4 +7919,4 @@ G.__VDUnload = function()
     pcall(function() gui:Destroy() end)
 end
 
-notify("hann cheats siap  |  klik logo  |  " .. #Players:GetPlayers() .. " pemain", 6)
+notify("Hann cheats ready  |  click the logo  |  " .. #Players:GetPlayers() .. " player", 6)
