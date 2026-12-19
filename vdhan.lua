@@ -729,6 +729,10 @@ round(UI.viewVeil, 10)
 
 local chatDock = false
 
+-- declared here, before the loop that reads it: a later `local` would leave the
+-- loop looking at a nil global and the fallback sync would never fire
+local uiCanvasSync
+
 pcall(function()
     task.spawn(function()
         while G.__VDLoaded do
@@ -751,7 +755,6 @@ local SCREEN_MARGIN = 4
 local panelW, panelH = PANEL_W, PANEL_H
 local setExpanded
 local uiSync
-local uiCanvasSync
 local uiScrollTop, uiScrollReset
 local uiScrollBottom  
 local uiScrollMax    
@@ -7670,7 +7673,7 @@ button(pTp, "Teleport to selected player", function()
         notify("Select a player first", 2)
     end
 end, true, "portal")
-
+end
 
 -- ---------- FLY ----------
 do
@@ -7776,15 +7779,15 @@ mk("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSi
 section(pStat, "COMMUNITY LINK", "send")
 button(pStat, "Copy link Discord", function()
     Hanx.Util.copyLink("Discord", "https://discord.gg/Gz5pRBTUx")
-end, false, "chat")Copy
+end, false, "chat")
 button(pStat, "Copy link TikTok", function()
     Hanx.Util.copyLink("TikTok", "https://www.tiktok.com/@despisexxc")
 end, false, "send")
 button(pStat, "Copy link channel Telegram", function()
-    Hanx.Util.copyLink("WhatsApp", "https://t.me/trepzxc")
+    Hanx.Util.copyLink("Telegram", "https://t.me/trepzxc")
 end, false, "wifi")
 button(pStat, "Copy link Github", function()
-    Hanx.Util.copyLink("Saweria", "https://github.com/elllmarley017-pixel")
+    Hanx.Util.copyLink("GitHub", "https://github.com/elllmarley017-pixel")
 end, false, "plus")
 button(pStat, "Uncover Hann Cheats", function() pcall(G.__VDUnload) end, true, "power")
 
