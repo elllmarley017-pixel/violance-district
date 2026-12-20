@@ -4438,10 +4438,45 @@ do
     }
     Hanx.FastVault = FV
 
-    local function speedUpTrack(self)
+    -- satu-satunya remote yang boleh dipakai vault speed: `fastvault`.
+    -- tidak ada remote cadangan, tidak ada jalur lain.
+    local VAULT_REMOTE_NAME = "fastvault"
+
+    local function isRemoteInstance(inst)
+        if not inst then return false end
+        local ok, r = pcall(function()
+            return inst:IsA("RemoteEvent") or inst:IsA("RemoteFunction") or inst:IsA("UnreliableRemoteEvent")
+        end)
+        return ok and r == true
+    end
+
+    local function resolveFastVault()
+        local root = Replicated:FindFirstChild("Remotes")
+        if root then
+            for _, d in ipairs(root:GetDescendants()) do
+                if d.Name == VAULT_REMOTE_NAME and isRemoteInstance(d) then
+                    return d
+                end
+            end
+        end
+        for _, d in ipairs(Replicated:GetDescendants()) do
+            if d.Name == VAULT_REMOTE_NAME and isRemoteInstance(d) then
+                return d
+            end
+        end
+        return nil
+    end
+    FV.resolveRemote = resolveFastVault
+
+    local function vaultError(text)
+        notify("VAULT SPEED ERROR: " .. text, 5)
+        print("[VD] vault speed dihentikan: " .. text)
+    end
+
+    local function speedUpTrack(self, mult)
         local tr = self.activeVaultTrack
         if tr and type(tr.AdjustSpeed) == "function" then
-            pcall(function() tr:AdjustSpeed(FV.animSpeed) end)
+            pcall(function() tr:AdjustSpeed(mult or FV.animSpeed) end)
         end
     end
 
@@ -4449,6 +4484,15 @@ do
         if not self.isVaulting then
             return
         end
+
+        -- gate tunggal: tanpa `fastvault`, vault speed berhenti di sini.
+        local remote = resolveFastVault()
+        if not remote then
+            speedUpTrack(self, 1)
+            vaultError("remote 'fastvault' tidak ditemukan")
+            return
+        end
+
         if self.activeVaultTrack then
             pcall(function() self.activeVaultTrack:Stop() end)
         end
@@ -4457,11 +4501,27 @@ do
                 self.humanoidRootPart.CFrame = part.CFrame * CFrame.new(0, 2, -1)
             end)
         end
-        if self.VaultCompleteEvent then
-            pcall(function()
-                self.VaultCompleteEvent:FireServer(part, true, arg4, self.character)
-            end)
+
+        local isFunc = remote:IsA("RemoteFunction")
+        local fired, err = pcall(function()
+            if isFunc then
+                remote:InvokeServer(part, true, arg4, self.character)
+            else
+                remote:FireServer(part, true, arg4, self.character)
+            end
+        end)
+        if not fired then
+            vaultError("gagal memanggil 'fastvault' - " .. tostring(err))
+            self.isVaulting = false
+            if self.humanoid then
+                pcall(function() self.humanoid.AutoRotate = true end)
+            end
+            if type(self._checkConditions) == "function" then
+                pcall(function() self:_checkConditions() end)
+            end
+            return
         end
+
         self.isVaulting = false
         if self.humanoid then
             pcall(function() self.humanoid.AutoRotate = true end)
@@ -4540,6 +4600,9 @@ do
     function Hanx.FastVault.setEnabled(v)
         FV.Enabled = v == true
         if FV.Enabled then
+            if not resolveFastVault() then
+                notify("VAULT SPEED ERROR: remote 'fastvault' belum ada di ReplicatedStorage", 5)
+            end
             hookController()
         end
     end
@@ -4557,6 +4620,9 @@ do
     -- Menu hanya jadi kill-switch kalau perlu dimatikan sementara.
     FV.Enabled = true
     hookController()
+    if not resolveFastVault() then
+        notify("VAULT SPEED ERROR: remote 'fastvault' belum terdeteksi", 5)
+    end
 end
 
 -- ---------- VAULT REMOTE SCAN ----------
