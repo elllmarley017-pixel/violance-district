@@ -4429,18 +4429,33 @@ do
     local FV = {
         Enabled = true,       -- selalu aktif: vault speed menyala sejak awal
         animSpeed = 2.5,      -- pengali AnimationTrack vault (AdjustSpeed)
-        completeDelay = 0.04, -- detik sebelum completion resmi dipaksa
+        completeDelay = 0.04, -- detik sebelum completion dipaksa
         hooked = false,
         searching = false,
         origFacing = nil,
         origVault = nil,
+        vaultMethod = nil,    -- nama method vault yang benar-benar ada di controller
         ctrl = nil,
+        sac = nil,
+        completeRemote = nil, -- VaultCompleteEvent milik game, cuma dibaca buat rekam payload
+        -- remote tunggal untuk vault speed. tidak ada remote cadangan, tidak ada fallback.
+        RemoteName = "fastvault",
+        remote = nil,
+        template = nil,       -- payload completion yang direkam dari game sendiri
+        shape = nil,          -- label bentuk payload yang sudah terbukti berhasil
+        finishing = false,
+        finishPart = nil,
+        finishAt = 0,
+        obsInstalled = false,
+        lastResult = "belum ada percobaan",
     }
     Hanx.FastVault = FV
 
-    -- satu-satunya remote yang boleh dipakai vault speed: `fastvault`.
-    -- tidak ada remote cadangan, tidak ada jalur lain.
-    local VAULT_REMOTE_NAME = "fastvault"
+    -- nama method vault yang mungkin dipakai controller, dicoba berurutan
+    local VAULT_METHODS = {
+        "_onVaultAnimation", "_onVault", "onVaultAnimation", "onVault",
+        "_startVault", "startVault", "Vault", "_vault",
+    }
 
     local function isRemoteInstance(inst)
         if not inst then return false end
@@ -4450,25 +4465,30 @@ do
         return ok and r == true
     end
 
+    -- satu-satunya remote yang boleh dipakai vault speed: `fastvault`.
     local function resolveFastVault()
+        local name = FV.RemoteName
         local root = Replicated:FindFirstChild("Remotes")
         if root then
             for _, d in ipairs(root:GetDescendants()) do
-                if d.Name == VAULT_REMOTE_NAME and isRemoteInstance(d) then
+                if d.Name == name and isRemoteInstance(d) then
+                    FV.remote = d
                     return d
                 end
             end
         end
-        for _, d in ipairs(Replicated:GetDescendants()) do
-            if d.Name == VAULT_REMOTE_NAME and isRemoteInstance(d) then
-                return d
-            end
+        local direct = Replicated:FindFirstChild(name, true)
+        if direct and isRemoteInstance(direct) then
+            FV.remote = direct
+            return direct
         end
+        FV.remote = nil
         return nil
     end
     FV.resolveRemote = resolveFastVault
 
     local function vaultError(text)
+        FV.lastResult = text
         notify("VAULT SPEED ERROR: " .. text, 5)
         print("[VD] vault speed dihentikan: " .. text)
     end
@@ -4480,11 +4500,75 @@ do
         end
     end
 
-    local function finishVault(self, part, arg4)
-        if not self.isVaulting then
-            return
+    -- controller vault: jalur dikenal dulu, lalu sapuan nama di seluruh ReplicatedStorage
+    local function findController()
+        local mod = Replicated:FindFirstChild("Modules")
+        local surv = mod and mod:FindFirstChild("Survivors")
+        local sac = surv and surv:FindFirstChild("SurvivorAnimationsController")
+        if not sac then
+            for _, d in ipairs(Replicated:GetDescendants()) do
+                if d.Name == "SurvivorAnimationsController" and d:IsA("ModuleScript") then
+                    sac = d
+                    break
+                end
+            end
         end
+        if not sac then return nil, nil end
+        local ok, res = pcall(require, sac)
+        if ok and type(res) == "table" then return res, sac end
+        return nil, sac
+    end
 
+    -- bentuk payload yang dikirim ke fastvault, berurutan. yang berhasil dikunci.
+    local function buildShapes(part, arg4, character)
+        local shapes = {}
+        local function add(label, ...)
+            shapes[#shapes + 1] = { label = label, args = table.pack(...) }
+        end
+        if type(FV.template) == "table" and (FV.template.n or 0) > 0 then
+            local t = {}
+            for i = 1, FV.template.n do t[i] = FV.template[i] end
+            add("template", table.unpack(t, 1, FV.template.n))
+        end
+        add("(part, true, arg4, character)", part, true, arg4, character)
+        add("(part, character)", part, character)
+        add("(part, true)", part, true)
+        add("(part)", part)
+        if FV.shape then
+            for i, sh in ipairs(shapes) do
+                if sh.label == FV.shape and i > 1 then
+                    table.remove(shapes, i)
+                    table.insert(shapes, 1, sh)
+                    break
+                end
+            end
+        end
+        return shapes
+    end
+
+    local function fireFastVault(remote, packed)
+        local isFunc = remote:IsA("RemoteFunction")
+        local ok, err = pcall(function()
+            if isFunc then
+                remote:InvokeServer(table.unpack(packed, 1, packed.n or #packed))
+            else
+                remote:FireServer(table.unpack(packed, 1, packed.n or #packed))
+            end
+        end)
+        return ok, err
+    end
+
+    local function releaseState(self)
+        self.isVaulting = false
+        if self.humanoid then
+            pcall(function() self.humanoid.AutoRotate = true end)
+        end
+        if type(self._checkConditions) == "function" then
+            pcall(function() self:_checkConditions() end)
+        end
+    end
+
+    local function finishVault(self, part, arg4)
         -- gate tunggal: tanpa `fastvault`, vault speed berhenti di sini.
         local remote = resolveFastVault()
         if not remote then
@@ -4502,26 +4586,43 @@ do
             end)
         end
 
-        local isFunc = remote:IsA("RemoteFunction")
-        local fired, err = pcall(function()
-            if isFunc then
-                remote:InvokeServer(part, true, arg4, self.character)
+        local hrp = self.humanoidRootPart
+        local anchor = hrp and hrp.Position
+        local shapes = buildShapes(part, arg4, self.character)
+        local landed, lastErr = false, nil
+
+        for _, sh in ipairs(shapes) do
+            local ok, err = fireFastVault(remote, sh.args)
+            if ok then
+                task.wait(0.08)
+                if anchor and hrp and hrp.Position then
+                    if (hrp.Position - anchor).Magnitude >= 2 then
+                        landed = true
+                    end
+                else
+                    landed = true
+                end
+                if landed then
+                    if FV.shape ~= sh.label then
+                        FV.shape = sh.label
+                        print("[VD] fastvault payload diterima: " .. sh.label)
+                    end
+                    break
+                end
             else
-                remote:FireServer(part, true, arg4, self.character)
+                lastErr = err
             end
-        end)
-        if not fired then
-            vaultError("gagal memanggil 'fastvault' - " .. tostring(err))
-            self.isVaulting = false
-            if self.humanoid then
-                pcall(function() self.humanoid.AutoRotate = true end)
-            end
-            if type(self._checkConditions) == "function" then
-                pcall(function() self:_checkConditions() end)
-            end
+            task.wait(0.04)
+        end
+
+        if not landed then
+            vaultError(lastErr and ("semua payload 'fastvault' gagal - " .. tostring(lastErr))
+                or "semua payload 'fastvault' tidak dijawab server")
+            releaseState(self)
             return
         end
 
+        FV.lastResult = "ok via " .. tostring(FV.shape)
         self.isVaulting = false
         if self.humanoid then
             pcall(function() self.humanoid.AutoRotate = true end)
@@ -4534,26 +4635,44 @@ do
         end
     end
 
+    -- rekam payload completion asli milik game. hanya membaca, tidak pernah memanggil remote itu.
+    local function installTemplateObserver()
+        if FV.obsInstalled then return end
+        if type(hookmetamethod) ~= "function" or type(getnamecallmethod) ~= "function" then return end
+        FV.obsInstalled = true
+        local old
+        old = hookmetamethod(game, "__namecall", (newcclosure or function(f) return f end)(function(self, ...)
+            if FV.Enabled and FV.completeRemote and self == FV.completeRemote then
+                local method = getnamecallmethod()
+                if (method == "FireServer" or method == "fireServer") and not (checkcaller and checkcaller()) then
+                    local args = table.pack(...)
+                    if (args.n or 0) > 0 then FV.template = args end
+                end
+            end
+            return old(self, ...)
+        end))
+    end
+
     local function hookController()
         if FV.hooked or FV.searching then return end
         FV.searching = true
         task.spawn(function()
-            local ctrl
+            local ctrl, sac
             while not ctrl do
-                if G and G.__VDLoaded == false then return end
-                if not FV.Enabled then return end   -- kill-switch saat masih mencari
-                local mod = Replicated:FindFirstChild("Modules")
-                local surv = mod and mod:FindFirstChild("Survivors")
-                local sac = surv and surv:FindFirstChild("SurvivorAnimationsController")
-                if sac then
-                    local ok, res = pcall(require, sac)
-                    if ok and type(res) == "table" then ctrl = res; break end
-                end
+                if G and G.__VDLoaded == false then FV.searching = false return end
+                if not FV.Enabled then FV.searching = false return end
+                ctrl, sac = findController()
+                if ctrl then break end
                 task.wait(0.5)
             end
             FV.searching = false
             if not ctrl then return end
-            FV.ctrl = ctrl
+            FV.ctrl, FV.sac = ctrl, sac
+
+            if type(ctrl.VaultCompleteEvent) == "Instance" then
+                FV.completeRemote = ctrl.VaultCompleteEvent
+                installTemplateObserver()
+            end
 
             if type(ctrl._isFacingStraightEnough) == "function" then
                 FV.origFacing = ctrl._isFacingStraightEnough
@@ -4565,33 +4684,52 @@ do
                 end
             end
 
-            if type(ctrl._onVaultAnimation) == "function" then
-                FV.origVault = ctrl._onVaultAnimation
-                ctrl._onVaultAnimation = function(self, part, a3, a4)
-                    if not FV.Enabled then
-                        return FV.origVault(self, part, a3, a4)
-                    end
-                    if self.isVaulting then return end
-                    if self.isSlidingPallet ~= nil then self.isSlidingPallet = false end
-
-                    local packed = table.pack(pcall(function()
-                        return FV.origVault(self, part, true, a4)
-                    end))
-                    if not packed[1] then
-                        if type(self._checkConditions) == "function" then
-                            pcall(function() self:_checkConditions() end)
-                        end
-                        return
-                    end
-
-                    speedUpTrack(self)
-                    task.delay(FV.completeDelay, function()
-                        if not FV.Enabled then return end
-                        speedUpTrack(self)
-                        finishVault(self, part, a4)
-                    end)
-                    return table.unpack(packed, 2, packed.n)
+            local methodName
+            for _, name in ipairs(VAULT_METHODS) do
+                if type(ctrl[name]) == "function" then
+                    methodName = name
+                    break
                 end
+            end
+            if not methodName then
+                FV.hooked = true
+                vaultError("method vault tidak ada di SurvivorAnimationsController")
+                return
+            end
+            FV.vaultMethod = methodName
+            FV.origVault = ctrl[methodName]
+            ctrl[methodName] = function(self, part, a3, a4)
+                if not FV.Enabled then
+                    return FV.origVault(self, part, a3, a4)
+                end
+                -- satu vault satu proses: part yang sama dalam 1 detik tidak diproses dua kali
+                local now = os.clock()
+                if FV.finishing and FV.finishPart == part and (now - FV.finishAt) < 1 then return end
+                FV.finishing, FV.finishPart, FV.finishAt = true, part, now
+                if self.isSlidingPallet ~= nil then self.isSlidingPallet = false end
+
+                -- argumen asli dulu; hanya kalau gagal, paksa arg ke-3 jadi true
+                local packed = table.pack(pcall(FV.origVault, self, part, a3, a4))
+                if not packed[1] then
+                    packed = table.pack(pcall(FV.origVault, self, part, true, a4))
+                end
+                if not packed[1] then
+                    if type(self._checkConditions) == "function" then
+                        pcall(function() self:_checkConditions() end)
+                    end
+                    return
+                end
+
+                speedUpTrack(self)
+                task.delay(FV.completeDelay, function()
+                    if not FV.Enabled then return end
+                    speedUpTrack(self)
+                    local ok, err = pcall(finishVault, self, part, a4)
+                    if not ok then
+                        vaultError("finishVault error - " .. tostring(err))
+                    end
+                end)
+                return table.unpack(packed, 2, packed.n)
             end
             FV.hooked = true
         end)
@@ -4607,13 +4745,44 @@ do
         end
     end
 
+    -- diagnosa tanpa menembak remote: dipakai tombol UI
+    function Hanx.FastVault.probe()
+        local remote = resolveFastVault()
+        local ctrl, sac = findController()
+        local lines = {
+            "fastvault     : " .. (remote and (tostring(remote:GetFullName()) .. " [" .. remote.ClassName .. "]") or "TIDAK ADA"),
+            "controller    : " .. (sac and tostring(sac:GetFullName()) or "SurvivorAnimationsController TIDAK ADA"),
+            "vault method  : " .. (FV.vaultMethod or "-"),
+            "hook terpasang: " .. tostring(FV.hooked),
+            "template      : " .. (FV.template and (tostring(FV.template.n) .. " arg") or "belum terekam"),
+            "payload ok    : " .. tostring(FV.shape or "-"),
+            "hasil terakhir: " .. tostring(FV.lastResult),
+        }
+        if ctrl then
+            local names = {}
+            for _, n in ipairs(VAULT_METHODS) do
+                if type(ctrl[n]) == "function" then names[#names + 1] = n end
+            end
+            lines[#lines + 1] = "method ada    : " .. (#names > 0 and table.concat(names, ", ") or "tidak satu pun")
+            local ev = ctrl.VaultCompleteEvent
+            lines[#lines + 1] = "complete event: " .. (typeof(ev) == "Instance" and tostring(ev:GetFullName()) or tostring(ev))
+        end
+        for _, l in ipairs(lines) do print("[VD] " .. l) end
+        notify("diagnosa vault: " .. (remote and "fastvault ada" or "fastvault TIDAK ADA")
+            .. (FV.hooked and ", hook aktif" or ", hook mati"), 6)
+        return lines
+    end
+
     function Hanx.FastVault.destroy()
         FV.Enabled = false
         if FV.ctrl then
             if FV.origFacing then pcall(function() FV.ctrl._isFacingStraightEnough = FV.origFacing end) end
-            if FV.origVault then pcall(function() FV.ctrl._onVaultAnimation = FV.origVault end) end
+            if FV.origVault and FV.vaultMethod then
+                pcall(function() FV.ctrl[FV.vaultMethod] = FV.origVault end)
+            end
         end
         FV.hooked = false
+        FV.finishing = false
     end
 
     -- Vault speed selalu aktif: hook dipasang otomatis tanpa menunggu menu.
@@ -4716,6 +4885,9 @@ do
     function VSC.chains()
         local ctrl, sac = VSC.controller()
         local rows = {}
+        local fv = Hanx.FastVault and Hanx.FastVault.resolveRemote and Hanx.FastVault.resolveRemote()
+        rows[#rows + 1] = { label = "fastvault", value = fv and (pathOf(fv) .. " [" .. fv.ClassName .. "]")
+            or "TIDAK ADA di ReplicatedStorage" }
         rows[#rows + 1] = { label = "controller", value = sac and pathOf(sac) or "SurvivorAnimationsController tidak ditemukan" }
         if ctrl then
             local ev = ctrl.VaultCompleteEvent
@@ -7609,6 +7781,9 @@ do
         local ok, info = Hanx.VaultScan.ping("fastvault")
         notify(ok and ("heartbeat terkirim: " .. tostring(info)) or ("gagal: " .. tostring(info)), 4)
     end, false, "arrow")
+    button(pSurv, "Diagnosa vault speed", function()
+        Hanx.FastVault.probe()
+    end, false, "eye")
 
     section(pSurv, "TWIST OF FATE AIM", "parry")
     toggle(pSurv, "Aim TOF (silent aim)", Hanx.TOF, "Enabled", function(v)
